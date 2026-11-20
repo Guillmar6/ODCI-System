@@ -46,28 +46,13 @@ router.post('/addNewAccount', async function(req, res, next) {
         date
     } = req.body;
 
-    var deptNum = null;
-    switch (department) {
-        case 'ITD':
-            deptNum = 1;
-            break;
-        case 'TED':
-            deptNum = 2;
-            break;
-        case 'ASD':
-            deptNum = 3;
-            break;
-        default:
-            break;
-    }
-
     const passwordHashed = await bcrypt.hash(password, 10);
     
     try {
         if(!date) {
             const result = await pool.query(`
                 INSERT INTO "users"(faculty_name, email, password, department, role)
-                SELECT '${facultyName}', '${email}', '${passwordHashed}', '${deptNum}', '${role}'
+                SELECT '${facultyName}', '${email}', '${passwordHashed}', ${department}, '${role}'
                 WHERE NOT EXISTS(
                     SELECT 1 FROM users WHERE faculty_name='${facultyName}'
                 );
@@ -75,7 +60,7 @@ router.post('/addNewAccount', async function(req, res, next) {
         } else {
             const result = await pool.query(`
                 INSERT INTO "users"(faculty_name, email, password, department, role, joined_date)
-                SELECT '${facultyName}', '${email}', '${passwordHashed}', '${deptNum}', '${role}', '${date}'
+                SELECT '${facultyName}', '${email}', '${passwordHashed}', ${department}, '${role}', '${date}'
                 WHERE NOT EXISTS(
                     SELECT 1 FROM users WHERE faculty_name='${facultyName}'
                 );
@@ -95,28 +80,12 @@ router.post('/getUsersList', async function(req, res, next) {
         department
     } = req.body;
 
-    var deptNum = null;
-    switch (department) {
-        case 'ITD':
-            deptNum = 1;
-            break;
-        case 'TED':
-            deptNum = 2;
-            break;
-        case 'ASD':
-            deptNum = 3;
-            break;
-        default:
-            deptNum = 0;
-            break;
-    }
-
     try {
-        if(deptNum > 0) {
+        if(department > 0) {
             const result = await pool.query(`
                 SELECT *, TO_CHAR(joined_date, 'YYYY-MM-DD') AS joined_date
                 FROM users
-                WHERE department=${deptNum}
+                WHERE department=${department}
                 ORDER BY faculty_name ASC
                 LIMIT ${limit} OFFSET ${offset};
             `);
@@ -166,7 +135,7 @@ router.post('/removeUser', async function(req, res, next) {
 router.get('/getDepartments', async function(req, res, next) {
     try {
         const result = await pool.query(`
-            SELECT department_name FROM departments
+            SELECT * FROM departments
         `);
         res.status(200).json({departments: result.rows});
     } catch (err) {

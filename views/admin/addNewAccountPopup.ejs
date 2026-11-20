@@ -173,7 +173,7 @@
             const result = await response.json();
             result.departments.forEach(item => {
                 const option = document.createElement('option');
-                option.value = item.department_name;
+                option.value = item.id;
                 option.textContent = item.department_name;
                 departmentContainer.appendChild(option);
             });
