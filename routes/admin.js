@@ -3,13 +3,15 @@ const express = require('express');
 const router = express.Router();
 
 router.get('/', async function(req, res, next) {
-    const view = req.query.view;
+    const {
+        view
+    } = req.query;
     res.render('admin/mainBody', {
-        currentNav: req.query.view,
+        currentNav: view,
         profileName: req.user.admin_name,
         role: req.user.role
     });
-});
+});/*
 router.get('/dashboard', async function(req, res, next) {
     res.render('admin/mainBody', { 
         currentNav: 'dashboard',
@@ -44,6 +46,6 @@ router.get('/account-management', async function(req, res, next) {
         profileName: req.user.admin_name,
         role: req.user.role
     });
-});
+});*/
 
 module.exports = router;

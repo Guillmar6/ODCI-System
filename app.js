@@ -10,6 +10,7 @@ var usersRouter = require('./routes/users');
 const apisAuthRouter = require('./routes/apisAuth');
 const apisNoAuthRouter = require('./routes/apisNoAuth');
 const adminRouter = require('./routes/admin');
+const userRouter = require('./routes/user');
 const { 
   authenticateToken,
   authorizedRole
@@ -37,6 +38,7 @@ app.use('/users', usersRouter);
 app.use('/api', apisNoAuthRouter);
 app.use('/apiAuth', authenticateToken, authorizedRole('admin', 'superAdmin'), apisAuthRouter);
 app.use('/admin', authenticateToken, authorizedRole('admin', 'superAdmin'), adminRouter);
+app.use('/user', authenticateToken, authorizedRole('facultyMember'), userRouter);
 
 // catch 404 and forward to error handler
 app.use(function(req, res, next) {

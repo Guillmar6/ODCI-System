@@ -42,7 +42,7 @@ router.post('/login', async function(req, res, next) {
     } catch (err) {
         console.error(err);
     }
-    res.redirect('/user?view=dashboard');
+    res.redirect('/user?view=home');
 });
 
 // login api for ADMINS
