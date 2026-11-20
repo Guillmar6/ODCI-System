@@ -164,4 +164,22 @@
             console.error(err);
         }
     }
+    const departmentContainer = document.getElementById('departmentContainer');
+    async function getDepartments() {
+        try {
+            const response = await fetch('/apiAuth/getDepartments');
+            if(!response.ok) return console.error('Error fetching departments: ' + response.status);
+
+            const result = await response.json();
+            result.departments.forEach(item => {
+                const option = document.createElement('option');
+                option.value = item.department_name;
+                option.textContent = item.department_name;
+                departmentContainer.appendChild(option);
+            });
+        } catch (err) {
+            console.error(err);
+        }
+    }
+    getDepartments();
 </script>
