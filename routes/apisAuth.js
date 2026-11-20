@@ -1,6 +1,7 @@
 require('dotenv').config();
 const nodemailer = require('nodemailer');
 const express = require('express');
+const bcrypt = require('bcryptjs');
 
 const pool = require('../config/db');
 const { authorizedRole } = require('../config/auth');
@@ -59,12 +60,14 @@ router.post('/addNewAccount', async function(req, res, next) {
         default:
             break;
     }
+
+    const passwordHashed = await bcrypt.hash(password, 10);
     
     try {
         if(!date) {
             const result = await pool.query(`
                 INSERT INTO "users"(faculty_name, email, password, department, role)
-                SELECT '${facultyName}', '${email}', '${password}', '${deptNum}', '${role}'
+                SELECT '${facultyName}', '${email}', '${passwordHashed}', '${deptNum}', '${role}'
                 WHERE NOT EXISTS(
                     SELECT 1 FROM users WHERE faculty_name='${facultyName}'
                 );
@@ -72,7 +75,7 @@ router.post('/addNewAccount', async function(req, res, next) {
         } else {
             const result = await pool.query(`
                 INSERT INTO "users"(faculty_name, email, password, department, role, joined_date)
-                SELECT '${facultyName}', '${email}', '${password}', '${deptNum}', '${role}', '${date}'
+                SELECT '${facultyName}', '${email}', '${passwordHashed}', '${deptNum}', '${role}', '${date}'
                 WHERE NOT EXISTS(
                     SELECT 1 FROM users WHERE faculty_name='${facultyName}'
                 );
