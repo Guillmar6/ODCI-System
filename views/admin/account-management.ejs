@@ -6,6 +6,7 @@
                 <span>Manage university accounts and access roles.</span>
             </div>
             <div id="addNewBtnContainer">
+                <button id="refreshBtn" onclick="getUsersList(0, 20);"><img src="/images/refresh.png" alt="Refresh"></button>
                 <a id="addNewAccountBtn" href="#addAccount">+ Add new account</a>
             </div>
         </div>
@@ -24,6 +25,17 @@
                 </thead>
                 <tbody id="accountListBody">
                 </tbody>
+                <tfoot id="accountListFoot">
+                    <tr>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                        <td></td>
+                    </tr>
+                </tfoot>
             </table>
         </div>
     </div>
@@ -45,7 +57,16 @@
         flex-direction: row;
     }
     #addNewBtnContainer {
-        align-content: center;
+        width: 250px;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+    }
+    #refreshBtn {
+        width: 45px;
+        height: 45px;
+        border-radius: 10px;
     }
     #addNewAccountBtn {
         display: flex;
@@ -108,7 +129,7 @@
         height: 80px;
         text-align: center;
     }
-    #accountListBody>tr>td {
+    #accountListBody>tr>td, #accountListFoot>tr>td {
         border-top: 2px solid #d4d4d4;
     }
     #accountListBody>tr>td:nth-child(3) {
@@ -184,6 +205,8 @@
     }
 
     var previousDataGetUsers;
+    var offsetVal = 0;
+    var limitVal = 20;
     const accountListBody = document.getElementById('accountListBody');
     async function getUsersList(offset, limit, department = null) {
         try {
@@ -238,5 +261,5 @@
             console.error(err);
         }
     }
-    getUsersList(0, 10);
+    getUsersList(0, 20);
 </script>
