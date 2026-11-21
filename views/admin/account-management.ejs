@@ -115,8 +115,20 @@
         max-width: 100px;
         overflow-x: auto;
         scrollbar-width: thin;
-        padding-left: 10px;
-        padding-right: 10px;
+    }
+    #accountListBody>tr>td:nth-child(3)>span {
+        width: 100%;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        align-content: center;
+        padding: 20px;
+    }
+    #accountListBody>tr>td:nth-child(3)>span:nth-child(1) {
+        display: block;
+    }
+    #accountListBody>tr>td:nth-child(3)>span:nth-child(2) {
+        display: none;
     }
     #accountListBody>tr>td>button {
         border: 1px solid grey; 
@@ -175,6 +187,10 @@
     const accountListBody = document.getElementById('accountListBody');
     async function getUsersList(offset, limit, department = null) {
         try {
+            const departmentsResponse = await fetch('/apiAuth/getDepartments');
+            if(!departmentsResponse.ok) return console.error('Error fetching departments: ' + departmentsResponse.status);
+            const departments = await departmentsResponse.json();
+
             const data = {
                 offset: offset,
                 limit: limit,
@@ -187,9 +203,7 @@
                 },
                 body: JSON.stringify(data)
             });
-
             if(!response.ok) return console.error('Error fetching users: ' + response.status);
-
             const result = await response.json();
             if(previousDataGetUsers === JSON.stringify(result)) return;
             previousDataGetUsers = JSON.stringify(result);
@@ -199,25 +213,16 @@
 
             result.forEach(row => {
                 const tr = document.createElement('tr');
-                var deptName;
-                switch (row.department) {
-                    case 1:
-                        deptName = 'ITD'
-                        break;
-                    case 2:
-                        deptName = 'TED'
-                        break;
-                    case 3:
-                        deptName = 'ASD'
-                        break;
-                    default:
-                        break;
-                }
+                var deptName = departments.departments[row.department - 1];
+                
                 tr.innerHTML = `
                     <td>${row.faculty_name}</td>
                     <td>${row.email}</td>
-                    <td>${row.password}</td>
-                    <td>${deptName}</td>
+                    <td>
+                        <span>*****</span>
+                        <span>${row.password}</span>
+                    </td>
+                    <td>${deptName.department_name}</td>
                     <td>${row.role}</td>
                     <td>${row.joined_date}</td>
                     <td>
@@ -234,7 +239,4 @@
         }
     }
     getUsersList(0, 10);
-    setInterval(() => {
-        getUsersList(0, 10);
-    }, 3000);
 </script>
