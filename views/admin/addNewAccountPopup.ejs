@@ -160,6 +160,7 @@
             addUserRole.value = '';
             addUserDate.value = '';
             alert('New account created!');
+            getUsersList(0, 20, department, 'refresh');
         } catch (err) {
             console.error(err);
         }
