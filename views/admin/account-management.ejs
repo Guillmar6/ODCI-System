@@ -6,7 +6,7 @@
                 <span>Manage university accounts and access roles.</span>
             </div>
             <div id="addNewBtnContainer">
-                <button id="refreshBtn" onclick="getUsersList(null, null, null, 'refresh');"><img src="/images/refresh.png" alt="Refresh"></button>
+                <button id="refreshBtn" onclick="getUsersList(null, null, 'refresh');"><img src="/images/refresh.png" alt="Refresh"></button>
                 <a id="addNewAccountBtn" href="#addAccount">+ Add new account</a>
             </div>
         </div>
@@ -27,7 +27,7 @@
                 </tbody>
             </table>
             <div id="accountListFoot">
-                <button id="loadMoreBtn" onclick="getUsersList(null, null, null, 'load')">Load more</button>
+                <button id="loadMoreBtn" onclick="getUsersList(null, null, 'load')">Load more</button>
             </div>
         </div>
     </div>
@@ -213,7 +213,7 @@
     var limitVal = 10;
     var departmentVal = null;
     const accountListBody = document.getElementById('accountListBody');
-    async function getUsersList(offset = offsetVal, limit = limitVal, department = departmentVal, refreshOrLoad = null) {
+    async function getUsersList(offset = offsetVal, department = departmentVal, refreshOrLoad = null) {
         if(refreshOrLoad === null) return alert('Something went wrong.');
         if(refreshOrLoad === 'refresh') {
             offsetVal = 0;
@@ -270,5 +270,5 @@
         }
         offsetVal = accountListBody.rows.length;
     }
-    getUsersList(null, null, departmentVal, 'refresh');
+    getUsersList(null, departmentVal, 'refresh');
 </script>
