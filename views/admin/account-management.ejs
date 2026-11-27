@@ -6,7 +6,7 @@
                 <span>Manage university accounts and access roles.</span>
             </div>
             <div id="addNewBtnContainer">
-                <button id="refreshBtn" onclick="getUsersList(0, 20, null, 'refresh');"><img src="/images/refresh.png" alt="Refresh"></button>
+                <button id="refreshBtn" onclick="getUsersList(null, null, null, 'refresh');"><img src="/images/refresh.png" alt="Refresh"></button>
                 <a id="addNewAccountBtn" href="#addAccount">+ Add new account</a>
             </div>
         </div>
@@ -25,18 +25,10 @@
                 </thead>
                 <tbody id="accountListBody">
                 </tbody>
-                <tfoot id="accountListFoot">
-                    <tr>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                        <td></td>
-                    </tr>
-                </tfoot>
             </table>
+            <div id="accountListFoot">
+                <button id="loadMoreBtn" onclick="getUsersList(null, null, null, 'load')">Load more</button>
+            </div>
         </div>
     </div>
 </div>
@@ -168,6 +160,18 @@
     #accountListBody>tr>td>button:last-child {
         color: #FF0000;
     }
+    #accountListFoot {
+        display: flex;
+        flex-direction: row;
+        height: 80px;
+        justify-content: center;
+        align-items: center;
+    }
+    #loadMoreBtn {
+        width: 100px;
+        height: 50px;
+        border-radius: 10px;
+    }
     @media screen and (max-width: 1110px) {
         #accountManagementContainer {
             padding: 8vw;
@@ -206,21 +210,13 @@
 
     var previousDataGetUsers;
     var offsetVal = 0;
-    var department = null;
+    var limitVal = 10;
+    var departmentVal = null;
     const accountListBody = document.getElementById('accountListBody');
-    async function getUsersList(offset, limit, department = null, refreshOrLoad = null) {
+    async function getUsersList(offset = offsetVal, limit = limitVal, department = departmentVal, refreshOrLoad = null) {
         if(refreshOrLoad === null) return alert('Something went wrong.');
-        if(refreshOrLoad === 'load') {
-            offsetVal = limit;
-            const accountListBody = document.getElementById('accountListBody');
-            accountListBody.innerHTML = '';
-
-            const data = {
-                offset: offsetVal,
-                limit: limit + limit,
-                department: department
-            };
-            return;
+        if(refreshOrLoad === 'refresh') {
+            offsetVal = 0;
         }
         try {
             const departmentsResponse = await fetch('/apiAuth/getDepartments');
@@ -229,8 +225,8 @@
 
             const data = {
                 offset: offsetVal,
-                limit: limit,
-                department: department
+                limit: limitVal,
+                department: departmentVal
             };
             const response = await fetch('/apiAuth/getUsersList', {
                 method: 'POST',
@@ -239,18 +235,17 @@
                 },
                 body: JSON.stringify(data)
             });
-            if(!response.ok) return console.error('Error fetching users: ' + response.status);
+            if(!response.ok) return alert('Error fetching users: ' + response.status);
             const result = await response.json();
-            if(previousDataGetUsers === JSON.stringify(result)) return;
-            previousDataGetUsers = JSON.stringify(result);
+            if(refreshOrLoad === 'refresh') previousDataGetUsers = JSON.stringify(result);
 
             const accountListBody = document.getElementById('accountListBody');
-            accountListBody.innerHTML = '';
+            if(refreshOrLoad === 'refresh') accountListBody.innerHTML = '';
 
             result.forEach(row => {
                 const tr = document.createElement('tr');
                 var deptName = departments.departments[row.department - 1];
-                
+            
                 tr.innerHTML = `
                     <td>${row.faculty_name}</td>
                     <td>${row.email}</td>
@@ -273,6 +268,7 @@
         } catch (err) {
             console.error(err);
         }
+        offsetVal = accountListBody.rows.length;
     }
-    getUsersList(0, 20, department, 'refresh');
+    getUsersList(null, null, departmentVal, 'refresh');
 </script>
