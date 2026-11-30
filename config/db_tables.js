@@ -38,6 +38,13 @@ function departments() {
             SELECT 1 FROM departments WHERE department_name='ASD'
         );
     `);
+    template(`
+        INSERT INTO "departments" (department_name)
+        SELECT 'FASD'
+        WHERE NOT EXISTS(
+            SELECT 1 FROM departments WHERE department_name
+        );
+    `);
 }
 
 function users() {
