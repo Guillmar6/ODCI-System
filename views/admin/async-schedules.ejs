@@ -353,4 +353,58 @@
     #theadDays>td {
         min-width: 90px;
     }
+    tr>td:nth-child(2) {
+        min-width: 200px;
+    }
+    tr>td {
+        border-top: 2px solid #d4d4d4;
+    }
 </style>
+<script>
+    var offsetVal = 0;
+    var departmentVal = null;
+    var previousDataGetUsers;
+    async function getUsersList(offset = offsetVal, department = departmentVal, refreshOrLoad = refreshOrLoadVal) {
+        if(refreshOrLoad === null) return alert('Something went wrong.');
+        if(refreshOrLoad === 'refresh') {
+            offsetVal = 0;
+        }
+        try {
+            const departmentsResponse = await fetch('/apiAuth/getDepartments');
+            if(!departmentsResponse.ok) return console.error('Error fetching departments: ' + departmentsResponse.status);
+            const departments = await departmentsResponse.json();
+
+            const data = {
+                offset: offsetVal,
+                department: departmentVal
+            };
+            const response = await fetch('/apiAuth/getUsersList', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(data)
+            });
+            if(!response.ok) return alert('Error fetching users: ' + response.status);
+            const result = await response.json();
+            if(refreshOrLoad === 'refresh') previousDataGetUsers = JSON.stringify(result);
+
+            const asyncTableBody = document.getElementById('async-schedulesTableBody');
+            if(refreshOrLoad === 'refresh') asyncTableBody.innerHTML = '';
+
+            result.forEach(row => {
+                const tr = document.createElement('tr');
+                var deptName = departments.departments[row.department - 1];
+
+                tr.innerHTML = `
+                    <td>${deptName.department_name}</td>
+                    <td>${row.faculty_name}</td>
+                `;
+                asyncTableBody.appendChild(tr);
+            });
+        } catch (err) {
+            console.error(err);
+        }
+    }
+    getUsersList(null, departmentVal, 'refresh');
+</script>
