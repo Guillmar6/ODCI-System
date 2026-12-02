@@ -210,7 +210,6 @@
 
     var previousDataGetUsers;
     var offsetVal = 0;
-    var limitVal = 10;
     var departmentVal = null;
     const accountListBody = document.getElementById('accountListBody');
     async function getUsersList(offset = offsetVal, department = departmentVal, refreshOrLoad = null) {
@@ -225,7 +224,6 @@
 
             const data = {
                 offset: offsetVal,
-                limit: limitVal,
                 department: departmentVal
             };
             const response = await fetch('/apiAuth/getUsersList', {

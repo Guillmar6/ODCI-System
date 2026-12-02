@@ -76,7 +76,6 @@ router.post('/addNewAccount', async function(req, res, next) {
 router.post('/getUsersList', async function(req, res, next) {
     const {
         offset,
-        limit,
         department
     } = req.body;
 
@@ -87,7 +86,7 @@ router.post('/getUsersList', async function(req, res, next) {
                 FROM users
                 WHERE department=${department}
                 ORDER BY faculty_name ASC
-                LIMIT ${limit} OFFSET ${offset};
+                LIMIT 20 OFFSET ${offset};
             `);
             res.status(200).json(result.rows);
         } else {
@@ -95,7 +94,7 @@ router.post('/getUsersList', async function(req, res, next) {
                 SELECT *, TO_CHAR(joined_date, 'YYYY-MM-DD') AS joined_date
                 FROM users
                 ORDER BY faculty_name ASC
-                LIMIT ${limit} OFFSET ${offset};
+                LIMIT 20 OFFSET ${offset};
             `);
             res.status(200).json(result.rows);
         }
