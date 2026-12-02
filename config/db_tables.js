@@ -42,7 +42,7 @@ function departments() {
         INSERT INTO "departments" (department_name)
         SELECT 'FASD'
         WHERE NOT EXISTS(
-            SELECT 1 FROM departments WHERE department_name
+            SELECT 1 FROM departments WHERE department_name='FASD'
         );
     `);
 }
