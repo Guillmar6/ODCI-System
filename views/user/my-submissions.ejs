@@ -1,0 +1,289 @@
+<main class="submissions-page">
+  <header class="submissions-header">
+    <div>
+      <h1>My Submissions</h1>
+      <p>Review your asynchronous activity submissions and submitted proof.</p>
+    </div>
+    <button type="button" class="submissions-refresh" id="submissionsRefreshBtn">Refresh</button>
+  </header>
+
+  <section class="submissions-card" aria-labelledby="submissionsHeading">
+    <h2 id="submissionsHeading">Asynchronous activity history</h2>
+    <p class="submissions-status" id="submissionsStatus" role="status" aria-live="polite">
+      Loading submissions...
+    </p>
+    <div class="submissions-table-wrap">
+      <table class="submissions-table">
+        <thead>
+          <tr>
+            <th>Activity</th>
+            <th>Course</th>
+            <th>Date</th>
+            <th>Async schedule</th>
+            <th>Proof</th>
+            <th>Submitted</th>
+          </tr>
+        </thead>
+        <tbody id="submissionsBody"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<style>
+  .submissions-page {
+    --submissions-border: #e3e7de;
+    --submissions-muted: #687069;
+    --submissions-green: #18794e;
+    box-sizing: border-box;
+    padding: 28px;
+    color: #1c241e;
+    font-family: system-ui, -apple-system, 'Inter', sans-serif;
+  }
+
+  .submissions-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+
+  .submissions-header h1 {
+    margin: 0;
+    color: #151b17;
+    font-size: 1.6rem;
+  }
+
+  .submissions-header p {
+    margin: 7px 0 0;
+    color: var(--submissions-muted);
+    font-size: 0.9rem;
+  }
+
+  .submissions-card {
+    padding: 24px;
+    border: 1px solid var(--submissions-border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 4px 16px rgb(27 49 35 / 5%);
+  }
+
+  .submissions-card h2 {
+    margin: 0 0 12px;
+    font-size: 1.05rem;
+  }
+
+  .submissions-refresh {
+    flex: 0 0 auto;
+    padding: 9px 14px;
+    border: 1px solid var(--submissions-border);
+    border-radius: 7px;
+    background: #fff;
+    color: #1c241e;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .submissions-refresh:hover {
+    background: #f4f6f2;
+  }
+
+  .submissions-refresh:disabled {
+    cursor: wait;
+    opacity: 0.65;
+  }
+
+  .submissions-status {
+    margin: 0 0 12px;
+    color: var(--submissions-muted);
+    font-size: 0.84rem;
+  }
+
+  .submissions-status.is-error {
+    color: #b42318;
+  }
+
+  .submissions-table-wrap {
+    overflow-x: auto;
+  }
+
+  .submissions-table {
+    width: 100%;
+    min-width: 720px;
+    border-collapse: collapse;
+  }
+
+  .submissions-table th,
+  .submissions-table td {
+    padding: 11px 12px;
+    border-bottom: 1px solid var(--submissions-border);
+    text-align: left;
+    vertical-align: top;
+    font-size: 0.82rem;
+  }
+
+  .submissions-table th {
+    background: #f7f9f6;
+    color: var(--submissions-muted);
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .submissions-table a {
+    color: var(--submissions-green);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .submission-description {
+    display: block;
+    margin-top: 4px;
+    color: var(--submissions-muted);
+    white-space: pre-line;
+  }
+
+  .submission-empty {
+    padding: 22px !important;
+    color: var(--submissions-muted);
+    text-align: center !important;
+  }
+
+  @media (max-width: 640px) {
+    .submissions-page {
+      padding: 18px;
+    }
+
+    .submissions-header {
+      flex-direction: column;
+    }
+
+    .submissions-card {
+      padding: 18px;
+    }
+  }
+</style>
+
+<script>
+  (function () {
+    const status = document.getElementById('submissionsStatus');
+    const submissionsBody = document.getElementById('submissionsBody');
+    const refreshBtn = document.getElementById('submissionsRefreshBtn');
+
+    function setStatus(message, isError) {
+      status.textContent = message;
+      status.classList.toggle('is-error', Boolean(isError));
+    }
+
+    function appendTextCell(row, value) {
+      const cell = document.createElement('td');
+      cell.textContent = value || '—';
+      row.appendChild(cell);
+      return cell;
+    }
+
+    function createProofLink(submission) {
+      const link = document.createElement('a');
+      if (submission.proofType === 'file') {
+        link.href = `/apiUser/myAsyncActivities/${encodeURIComponent(submission.id)}/proof`;
+        link.textContent = submission.proofName || 'Download attachment';
+        return link;
+      }
+
+      if (submission.proofType === 'link') {
+        try {
+          const parsed = new URL(submission.proofLink || '');
+          if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            link.href = parsed.href;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.textContent = 'Open proof link';
+            return link;
+          }
+        } catch (error) {
+          return null;
+        }
+      }
+
+      return null;
+    }
+
+    function renderSubmissions(submissions) {
+      submissionsBody.replaceChildren();
+      if (!submissions.length) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 6;
+        cell.className = 'submission-empty';
+        cell.textContent = 'No asynchronous activities have been submitted yet.';
+        row.appendChild(cell);
+        submissionsBody.appendChild(row);
+        return;
+      }
+
+      submissions.forEach(submission => {
+        const row = document.createElement('tr');
+        const activityCell = appendTextCell(row, submission.activityTitle);
+        if (submission.description) {
+          const description = document.createElement('small');
+          description.className = 'submission-description';
+          description.textContent = submission.description;
+          activityCell.appendChild(document.createElement('br'));
+          activityCell.appendChild(description);
+        }
+
+        appendTextCell(row, submission.courseCode);
+        appendTextCell(row, submission.activityDate);
+        appendTextCell(row, `${submission.scheduleDay} ${submission.scheduleStart}–${submission.scheduleEnd}`);
+
+        const proofCell = document.createElement('td');
+        const proofLink = createProofLink(submission);
+        if (proofLink) {
+          proofCell.appendChild(proofLink);
+        } else {
+          proofCell.textContent = '—';
+        }
+        row.appendChild(proofCell);
+
+        appendTextCell(row, submission.submittedAt);
+        submissionsBody.appendChild(row);
+      });
+    }
+
+    async function loadSubmissions() {
+      refreshBtn.disabled = true;
+      setStatus('Loading submissions...');
+      try {
+        const response = await fetch('/apiUser/myAsyncActivities');
+        let result;
+        try {
+          result = await response.json();
+        } catch (error) {
+          throw new Error('The server returned an invalid response.');
+        }
+        if (!response.ok) {
+          throw new Error(result.error || `Unable to load submissions (status ${response.status}).`);
+        }
+        if (!result || !Array.isArray(result.submissions)) {
+          throw new Error('The submissions response is invalid.');
+        }
+
+        renderSubmissions(result.submissions);
+        setStatus(result.submissions.length
+          ? `Showing ${result.submissions.length} recent ${result.submissions.length === 1 ? 'submission' : 'submissions'}.`
+          : 'No submissions yet.');
+      } catch (error) {
+        console.error('Unable to load async activity submissions:', error);
+        submissionsBody.replaceChildren();
+        setStatus(error.message || 'Unable to load your submissions.', true);
+      } finally {
+        refreshBtn.disabled = false;
+      }
+    }
+
+    refreshBtn.addEventListener('click', loadSubmissions);
+    loadSubmissions();
+  })();
+</script>

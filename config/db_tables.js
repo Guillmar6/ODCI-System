@@ -83,6 +83,37 @@ function userAsyncSchedules() {
     `);
 }
 
+function asyncActivitySubmissions() {
+    template(`
+        CREATE TABLE IF NOT EXISTS "async_activity_submissions"(
+            id SERIAL PRIMARY KEY,
+            user_id INT REFERENCES users(id) ON DELETE CASCADE NOT NULL,
+            async_schedule_id INT REFERENCES user_async_schedules(id) ON DELETE SET NULL,
+            schedule_day VARCHAR(10) NOT NULL,
+            schedule_start_time TIME NOT NULL,
+            schedule_end_time TIME NOT NULL,
+            schedule_text TEXT NOT NULL,
+            course_code VARCHAR(40) NOT NULL,
+            activity_date DATE NOT NULL,
+            activity_title VARCHAR(140) NOT NULL,
+            description VARCHAR(800),
+            proof_type VARCHAR(10) NOT NULL CHECK (proof_type IN ('file', 'link')),
+            proof_path TEXT,
+            proof_link TEXT,
+            proof_name VARCHAR(255),
+            submitted_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            CHECK (
+                (proof_type = 'file' AND proof_path IS NOT NULL AND proof_link IS NULL)
+                OR
+                (proof_type = 'link' AND proof_link IS NOT NULL AND proof_path IS NULL)
+            )
+        );
+
+        CREATE INDEX IF NOT EXISTS async_activity_submissions_user_date_idx
+        ON async_activity_submissions(user_id, submitted_at DESC);
+    `);
+}
+
 function users() {
     template(`
         CREATE TABLE IF NOT EXISTS "users"(
@@ -113,3 +144,4 @@ users();
 admins();
 tickets();
 userAsyncSchedules();
+asyncActivitySubmissions();

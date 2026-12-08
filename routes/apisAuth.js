@@ -14,6 +14,7 @@ const { parseAsyncScheduleWorkbook } = require('./asyncScheduleParser');
 const router = express.Router();
 const userTicketsRouter = express.Router();
 const ticketAttachmentsDirectory = path.join(__dirname, '..', 'attachments', 'tickets');
+const asyncActivityAttachmentsDirectory = path.join(__dirname, '..', 'attachments', 'async-activities');
 const allowedAttachmentTypes = {
     'application/pdf': ['.pdf'],
     'image/png': ['.png'],
@@ -21,6 +22,13 @@ const allowedAttachmentTypes = {
     'image/webp': ['.webp']
 };
 const invalidAttachmentMessage = 'Attach a PDF, PNG, JPG, or WebP file.';
+const allowedActivityProofTypes = {
+    'application/pdf': ['.pdf'],
+    'image/png': ['.png'],
+    'image/jpeg': ['.jpg', '.jpeg'],
+    'image/webp': ['.webp']
+};
+const invalidActivityProofMessage = 'Attach a PDF, PNG, JPG, or WebP proof file.';
 const ticketUpload = multer({
     storage: multer.diskStorage({
         destination: function(req, file, callback) {
@@ -70,6 +78,39 @@ const asyncScheduleUpload = multer({
     }
 });
 
+const asyncActivityUpload = multer({
+    storage: multer.diskStorage({
+        destination: function(req, file, callback) {
+            fs.mkdir(asyncActivityAttachmentsDirectory, { recursive: true }, function(err) {
+                callback(err, asyncActivityAttachmentsDirectory);
+            });
+        },
+        filename: function(req, file, callback) {
+            const extension = path.extname(file.originalname).toLowerCase();
+            callback(null, `${crypto.randomBytes(16).toString('hex')}${extension}`);
+        }
+    }),
+    limits: {
+        fileSize: 10 * 1024 * 1024,
+        files: 1,
+        fields: 7,
+        fieldSize: 8192
+    },
+    fileFilter: function(req, file, callback) {
+        const extension = path.extname(file.originalname).toLowerCase();
+        const extensionAllowed = Object.values(allowedActivityProofTypes)
+            .some(extensions => extensions.includes(extension));
+        const mimeExtensions = allowedActivityProofTypes[file.mimetype];
+        const mimeAllowed = !file.mimetype
+            || file.mimetype === 'application/octet-stream'
+            || Boolean(mimeExtensions && mimeExtensions.includes(extension));
+        if (!extensionAllowed || !mimeAllowed) {
+            return callback(new Error(invalidActivityProofMessage));
+        }
+        callback(null, true);
+    }
+});
+
 function handleTicketUpload(req, res, next) {
     ticketUpload.single('proof')(req, res, function(err) {
         if (!err) return next();
@@ -110,19 +151,39 @@ function handleAsyncScheduleUpload(req, res, next) {
     });
 }
 
-async function removeUploadedAttachment(file) {
+function handleAsyncActivityUpload(req, res, next) {
+    asyncActivityUpload.single('proof')(req, res, async function(err) {
+        if (!err) return next();
+        await removeUploadedFile(req.file);
+        if (err instanceof multer.MulterError) {
+            const isTooLarge = err.code === 'LIMIT_FILE_SIZE' || err.code === 'LIMIT_FIELD_VALUE';
+            return res.status(isTooLarge ? 413 : 400).json({
+                error: isTooLarge
+                    ? 'Proof files and form fields must be within the allowed size limits.'
+                    : 'Upload only one proof attachment.'
+            });
+        }
+        if (err.message === invalidActivityProofMessage) {
+            return res.status(400).json({ error: invalidActivityProofMessage });
+        }
+        console.error('Async activity proof upload failed:', err);
+        return res.status(500).json({ error: 'Unable to receive the proof attachment.' });
+    });
+}
+
+async function removeUploadedFile(file) {
     if (!file) return;
     try {
         await fs.promises.unlink(file.path);
     } catch (err) {
         if (err.code !== 'ENOENT') {
-            console.error('Unable to remove ticket attachment:', err);
+            console.error('Unable to remove uploaded file:', err);
         }
     }
 }
 
-async function rejectTicketRequest(res, file, status, message) {
-    await removeUploadedAttachment(file);
+async function rejectUploadedFileRequest(res, file, status, message) {
+    await removeUploadedFile(file);
     return res.status(status).json({ error: message });
 }
 
@@ -164,22 +225,22 @@ userTicketsRouter.post('/raiseTicket', handleTicketUpload, async function(req, r
     const userId = Number(req.user.id);
 
     if (!Number.isSafeInteger(userId) || userId <= 0) {
-        return rejectTicketRequest(res, req.file, 401, 'Your user session is invalid. Please sign in again.');
+        return rejectUploadedFileRequest(res, req.file, 401, 'Your user session is invalid. Please sign in again.');
     }
     if (!subject || subject.length > 120) {
-        return rejectTicketRequest(res, req.file, 400, 'Enter a subject of 1 to 120 characters.');
+        return rejectUploadedFileRequest(res, req.file, 400, 'Enter a subject of 1 to 120 characters.');
     }
     if (!details || details.length > 1000) {
-        return rejectTicketRequest(res, req.file, 400, 'Enter details of 1 to 1000 characters.');
+        return rejectUploadedFileRequest(res, req.file, 400, 'Enter details of 1 to 1000 characters.');
     }
     if (attachmentLink.length > 2048) {
-        return rejectTicketRequest(res, req.file, 400, 'Attachment links must be 2048 characters or shorter.');
+        return rejectUploadedFileRequest(res, req.file, 400, 'Attachment links must be 2048 characters or shorter.');
     }
     if (req.file && attachmentLink) {
-        return rejectTicketRequest(res, req.file, 400, 'Choose either an uploaded file or a link, not both.');
+        return rejectUploadedFileRequest(res, req.file, 400, 'Choose either an uploaded file or a link, not both.');
     }
     if (attachmentLink && !isHttpLink(attachmentLink)) {
-        return rejectTicketRequest(res, req.file, 400, 'Enter a valid HTTP or HTTPS attachment link.');
+        return rejectUploadedFileRequest(res, req.file, 400, 'Enter a valid HTTP or HTTPS attachment link.');
     }
 
     const ticketId = `TN-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -223,7 +284,7 @@ userTicketsRouter.post('/raiseTicket', handleTicketUpload, async function(req, r
             }
         });
     } catch (err) {
-        await removeUploadedAttachment(req.file);
+        await removeUploadedFile(req.file);
         console.error('Unable to raise ticket:', err);
         res.status(500).json({ error: 'Unable to submit your ticket.' });
     }
@@ -322,6 +383,206 @@ userTicketsRouter.post('/uploadAsyncSchedule', handleAsyncScheduleUpload, async 
         res.status(500).json({ error: 'Unable to save your async schedule.' });
     } finally {
         if (client) client.release();
+    }
+});
+
+function getWeekdayFromDate(dateValue) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateValue)) return null;
+    const date = new Date(`${dateValue}T00:00:00Z`);
+    if (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== dateValue) return null;
+    return ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][date.getUTCDay()];
+}
+
+userTicketsRouter.get('/myAsyncActivities', async function(req, res) {
+    try {
+        const result = await pool.query(`
+            SELECT id,
+                   course_code AS "courseCode",
+                   TO_CHAR(activity_date, 'YYYY-MM-DD') AS "activityDate",
+                   activity_title AS "activityTitle",
+                   description,
+                   schedule_day AS "scheduleDay",
+                   TO_CHAR(schedule_start_time, 'HH24:MI') AS "scheduleStart",
+                   TO_CHAR(schedule_end_time, 'HH24:MI') AS "scheduleEnd",
+                   schedule_text AS "scheduleText",
+                   proof_type AS "proofType",
+                   proof_link AS "proofLink",
+                   proof_name AS "proofName",
+                   TO_CHAR(submitted_at, 'YYYY-MM-DD HH24:MI') AS "submittedAt"
+            FROM async_activity_submissions
+            WHERE user_id = $1
+            ORDER BY submitted_at DESC, id DESC
+            LIMIT 100
+        `, [req.user.id]);
+        res.status(200).json({ submissions: result.rows });
+    } catch (err) {
+        console.error('Unable to fetch async activity submissions:', err);
+        res.status(500).json({ error: 'Unable to load your submissions.' });
+    }
+});
+
+userTicketsRouter.get('/myAsyncActivities/:id/proof', async function(req, res) {
+    const submissionId = Number(req.params.id);
+    if (!Number.isSafeInteger(submissionId) || submissionId <= 0) {
+        return res.status(404).json({ error: 'Proof attachment not found.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            SELECT proof_path, proof_name
+            FROM async_activity_submissions
+            WHERE id = $1
+              AND user_id = $2
+              AND proof_type = 'file'
+        `, [submissionId, req.user.id]);
+        if (!result.rows.length || !result.rows[0].proof_path) {
+            return res.status(404).json({ error: 'Proof attachment not found.' });
+        }
+
+        const filePath = path.resolve(__dirname, '..', result.rows[0].proof_path);
+        const uploadsRoot = `${path.resolve(asyncActivityAttachmentsDirectory)}${path.sep}`;
+        if (!filePath.toLowerCase().startsWith(uploadsRoot.toLowerCase())) {
+            console.error('Stored async activity proof path is outside the upload directory.');
+            return res.status(500).json({ error: 'Unable to access the proof attachment.' });
+        }
+
+        res.download(filePath, result.rows[0].proof_name || 'proof', function(err) {
+            if (err) {
+                if (!res.headersSent) {
+                    console.error('Unable to download async activity proof:', err);
+                    res.status(err.code === 'ENOENT' ? 404 : 500).json({
+                        error: err.code === 'ENOENT'
+                            ? 'Proof attachment is no longer available.'
+                            : 'Unable to download the proof attachment.'
+                    });
+                } else {
+                    console.error('Async activity proof download failed:', err);
+                }
+            }
+        });
+    } catch (err) {
+        console.error('Unable to retrieve async activity proof:', err);
+        res.status(500).json({ error: 'Unable to retrieve the proof attachment.' });
+    }
+});
+
+userTicketsRouter.post('/submitAsyncActivity', handleAsyncActivityUpload, async function(req, res) {
+    const userId = Number(req.user.id);
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+        return rejectUploadedFileRequest(res, req.file, 401, 'Your user session is invalid. Please sign in again.');
+    }
+
+    const courseCode = typeof req.body.courseCode === 'string' ? req.body.courseCode.trim() : '';
+    const activityDate = typeof req.body.activityDate === 'string' ? req.body.activityDate : '';
+    const activityTitle = typeof req.body.activityTitle === 'string' ? req.body.activityTitle.trim() : '';
+    const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
+    const proofType = typeof req.body.proofType === 'string' ? req.body.proofType : '';
+    const proofLink = typeof req.body.proofLink === 'string' ? req.body.proofLink.trim() : '';
+    const scheduleId = Number(req.body.scheduleId);
+    const scheduleDay = getWeekdayFromDate(activityDate);
+
+    if (!courseCode || courseCode.length > 40) {
+        return rejectUploadedFileRequest(res, req.file, 400, 'Enter a course code of 1 to 40 characters.');
+    }
+    if (!scheduleDay) {
+        return rejectUploadedFileRequest(res, req.file, 400, 'Choose a valid activity date.');
+    }
+    if (!activityTitle || activityTitle.length > 140) {
+        return rejectUploadedFileRequest(res, req.file, 400, 'Enter an activity title of 1 to 140 characters.');
+    }
+    if (description.length > 800) {
+        return rejectUploadedFileRequest(res, req.file, 400, 'Description must be 800 characters or shorter.');
+    }
+    if (!Number.isSafeInteger(scheduleId) || scheduleId <= 0) {
+        return rejectUploadedFileRequest(res, req.file, 400, 'Choose an async schedule entry.');
+    }
+
+    let proofPath = null;
+    let proofName = null;
+    let normalizedProofLink = null;
+    if (proofType === 'file') {
+        if (!req.file || proofLink) {
+            return rejectUploadedFileRequest(res, req.file, 400, 'Choose one proof attachment or link.');
+        }
+        proofPath = path.relative(path.join(__dirname, '..'), req.file.path).replace(/\\/g, '/');
+        proofName = path.basename(req.file.originalname).slice(0, 255);
+    } else if (proofType === 'link') {
+        if (req.file || !proofLink || proofLink.length > 2048 || !isHttpLink(proofLink)) {
+            return rejectUploadedFileRequest(res, req.file, 400, 'Enter one valid HTTP or HTTPS proof link.');
+        }
+        normalizedProofLink = proofLink;
+    } else {
+        return rejectUploadedFileRequest(res, req.file, 400, 'Choose either an attachment or a proof link.');
+    }
+
+    try {
+        const result = await pool.query(`
+            INSERT INTO async_activity_submissions(
+                user_id,
+                async_schedule_id,
+                schedule_day,
+                schedule_start_time,
+                schedule_end_time,
+                schedule_text,
+                course_code,
+                activity_date,
+                activity_title,
+                description,
+                proof_type,
+                proof_path,
+                proof_link,
+                proof_name
+            )
+            SELECT $1,
+                   schedule.id,
+                   schedule.day_of_week,
+                   schedule.start_time,
+                   schedule.end_time,
+                   schedule.schedule_text,
+                   $4,
+                   $5::date,
+                   $6,
+                   $7,
+                   $8,
+                   $9,
+                   $10,
+                   $11
+            FROM user_async_schedules AS schedule
+            WHERE schedule.id = $2
+              AND schedule.user_id = $1
+              AND schedule.day_of_week = $3
+            RETURNING id
+        `, [
+            userId,
+            scheduleId,
+            scheduleDay,
+            courseCode,
+            activityDate,
+            activityTitle,
+            description || null,
+            proofType,
+            proofPath,
+            normalizedProofLink,
+            proofName
+        ]);
+
+        if (!result.rows.length) {
+            return rejectUploadedFileRequest(
+                res,
+                req.file,
+                400,
+                'Choose an async schedule entry that matches the activity date.'
+            );
+        }
+
+        res.status(201).json({
+            message: 'Asynchronous activity submitted.',
+            id: result.rows[0].id
+        });
+    } catch (err) {
+        await removeUploadedFile(req.file);
+        console.error('Unable to submit async activity:', err);
+        res.status(500).json({ error: 'Unable to submit your asynchronous activity.' });
     }
 });
 
