@@ -2,15 +2,17 @@
   <div id="mainContainer">
     <div id="accountManagementTitleContainer">
       <h1>Async Schedules</h1>
-      <p>Manage async schedules.</p>
+      <p>View recurring schedules and activity submissions by calendar date.</p>
     </div>
 
     <div id="controlsContainer">
-      <input type="text" id="searchFacultyInput" placeholder="Search faculty...">
+      <input type="text" id="searchFacultyInput" aria-label="Search faculty" placeholder="Search faculty...">
 
       <select id="departmentFilterSelect">
         <option value="">All Departments</option>
       </select>
+
+      <input type="number" id="yearFilterInput" min="1900" max="9999" required aria-label="Calendar year">
 
       <select id="monthFilterSelect">
         <option value="ALL">All Months (1–12)</option>
@@ -27,7 +29,6 @@
       <table>
         <thead>
           <tr id="theadMonths"></tr>
-          <tr id="theadWeeks"></tr>
           <tr id="theadDays"></tr>
         </thead>
         <tbody id="async-schedulesTableBody"></tbody>
@@ -41,7 +42,7 @@
   </div>
 
   <div id="scheduleLegend">
-    <span>Schedule details are loaded from faculty uploads and repeat weekly across the calendar.</span>
+    <span>Schedules repeat by weekday. Click a date to view its schedule and submissions for that exact activity date.</span>
   </div>
 </div>
 
@@ -49,7 +50,7 @@
   <div class="schedule-dialog-header">
     <div>
       <h2 id="scheduleDialogTitle">Async schedule details</h2>
-      <p>On time means submitted by the end of the activity date; later submissions are marked late.</p>
+      <p>Only submissions for the selected activity date are shown. On time means submitted by the end of that date.</p>
     </div>
     <button type="button" id="scheduleDialogClose" aria-label="Close schedule details">&times;</button>
   </div>
@@ -126,6 +127,11 @@
     min-width: 190px;
   }
 
+  #controlsContainer #yearFilterInput {
+    width: 112px;
+    min-width: 112px;
+  }
+
   #controlsContainer input:focus,
   #controlsContainer select:focus {
     outline: 2px solid var(--primary);
@@ -199,8 +205,22 @@
   }
 
   #theadMonths th { top: 0; height: 38px; }
-  #theadWeeks th  { top: 38px; height: 36px; }
-  #theadDays th   { top: 74px; height: 40px; }
+  #theadDays th   { top: 38px; height: 44px; }
+
+  .calendar-date-number,
+  .calendar-weekday {
+    display: block;
+  }
+
+  .calendar-date-number {
+    font-weight: 700;
+  }
+
+  .calendar-weekday {
+    margin-top: 2px;
+    color: var(--text-muted);
+    font-size: 0.68rem;
+  }
 
   /* Sticky Left Columns */
   .col-dept {
@@ -464,10 +484,10 @@
   let departmentVal = null;
   const asyncTableBody = document.getElementById('async-schedulesTableBody');
   const theadMonths = document.getElementById('theadMonths');
-  const theadWeeks = document.getElementById('theadWeeks');
   const theadDays = document.getElementById('theadDays');
   const searchInput = document.getElementById('searchFacultyInput');
   const deptSelect = document.getElementById('departmentFilterSelect');
+  const yearInput = document.getElementById('yearFilterInput');
   const monthSelect = document.getElementById('monthFilterSelect');
   const refreshBtn = document.getElementById('refreshBtn');
   const loadMoreBtn = document.getElementById('loadMoreBtn');
@@ -478,19 +498,26 @@
   const scheduleDialogClose = document.getElementById('scheduleDialogClose');
 
   const TOTAL_MONTHS = 12;
-  const WEEKS_PER_MONTH = 4;
-  const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const MONTH_NAMES = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December'
+  ];
+  const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  const WEEKDAY_SHORT_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
   let loadedUsers = [];
   let hasMore = true;
   let isLoading = false;
   let departmentsLoaded = false;
   let scheduleDetailRequestId = 0;
+  let selectedYear = new Date().getFullYear();
+
+  yearInput.value = String(selectedYear);
 
   for (let m = 1; m <= TOTAL_MONTHS; m++) {
     const opt = document.createElement('option');
     opt.value = String(m);
-    opt.textContent = `Month ${m}`;
+    opt.textContent = MONTH_NAMES[m - 1];
     monthSelect.appendChild(opt);
   }
 
@@ -501,25 +528,45 @@
     return [Number(monthSelect.value)];
   }
 
-  function renderTableHeaders() {
+  function getActiveDates() {
+    const year = selectedYear;
     const activeMonths = getActiveMonths();
-
-    let monthsHtml = '<th class="col-dept"></th><th class="col-name"></th>';
-    let weeksHtml = '<th class="col-dept"></th><th class="col-name"></th>';
-    let daysHtml = '<th class="col-dept">Department</th><th class="col-name">Faculty Name</th>';
-
-    activeMonths.forEach(m => {
-      monthsHtml += `<th colspan="${WEEKS_PER_MONTH * WEEKDAYS.length}">Month ${m}</th>`;
-      for (let w = 1; w <= WEEKS_PER_MONTH; w++) {
-        weeksHtml += `<th colspan="${WEEKDAYS.length}">Week ${w}</th>`;
-        WEEKDAYS.forEach(day => {
-          daysHtml += `<th>${day}</th>`;
+    const dates = [];
+    activeMonths.forEach(month => {
+      const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+      for (let day = 1; day <= daysInMonth; day++) {
+        const weekdayIndex = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+        dates.push({
+          activityDate: `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+          month,
+          day,
+          dayOfWeek: WEEKDAYS[weekdayIndex],
+          weekdayShort: WEEKDAY_SHORT_NAMES[weekdayIndex]
         });
       }
     });
+    return dates;
+  }
+
+  function renderTableHeaders(activeDates) {
+    let monthsHtml = '<th class="col-dept"></th><th class="col-name"></th>';
+    let daysHtml = '<th class="col-dept">Department</th><th class="col-name">Faculty Name</th>';
+
+    for (let index = 0; index < activeDates.length;) {
+      const month = activeDates[index].month;
+      let nextMonthIndex = index + 1;
+      while (nextMonthIndex < activeDates.length && activeDates[nextMonthIndex].month === month) {
+        nextMonthIndex += 1;
+      }
+      monthsHtml += `<th colspan="${nextMonthIndex - index}">${MONTH_NAMES[month - 1]} ${selectedYear}</th>`;
+      index = nextMonthIndex;
+    }
+
+    activeDates.forEach(date => {
+      daysHtml += `<th><span class="calendar-date-number">${date.day}</span><span class="calendar-weekday">${date.weekdayShort}</span></th>`;
+    });
 
     theadMonths.innerHTML = monthsHtml;
-    theadWeeks.innerHTML = weeksHtml;
     theadDays.innerHTML = daysHtml;
   }
 
@@ -528,15 +575,15 @@
     schedulesStatus.classList.toggle('is-error', isError);
   }
 
-  function createScheduleCell(schedules, user, day) {
+  function createScheduleCell(schedules, user, date) {
     const cell = document.createElement('td');
     cell.className = 'schedule-cell';
     cell.tabIndex = 0;
     cell.setAttribute('role', 'button');
     cell.setAttribute('aria-haspopup', 'dialog');
-    cell.setAttribute('aria-label', `View ${day} schedule and async activity submissions for ${user.facultyName}`);
+    cell.setAttribute('aria-label', `View schedule and async activity submissions for ${date.activityDate} for ${user.facultyName}`);
     cell.dataset.userId = String(user.id);
-    cell.dataset.day = day;
+    cell.dataset.date = date.activityDate;
     if (!schedules.length) {
       cell.classList.add('schedule-empty');
       cell.textContent = '—';
@@ -568,12 +615,18 @@
     return element;
   }
 
-  function renderScheduleDetails(user, day, submissions) {
+  function getWeekdayForDate(activityDate) {
+    const parts = activityDate.split('-').map(Number);
+    return WEEKDAYS[new Date(Date.UTC(parts[0], parts[1] - 1, parts[2])).getUTCDay()];
+  }
+
+  function renderScheduleDetails(user, activityDate, submissions) {
     scheduleDialogContent.replaceChildren();
 
     const scheduleSection = createDialogElement('section', 'schedule-detail-section');
-    scheduleSection.appendChild(createDialogElement('h3', '', 'Recurring async schedule'));
-    const schedules = user.schedules.filter(schedule => schedule.dayOfWeek === day);
+    const weekday = getWeekdayForDate(activityDate);
+    scheduleSection.appendChild(createDialogElement('h3', '', `Recurring async schedule · ${weekday}`));
+    const schedules = user.schedules.filter(schedule => schedule.dayOfWeek === weekday);
     if (!schedules.length) {
       scheduleSection.appendChild(createDialogElement('p', 'schedule-detail-empty', 'No schedule is set for this weekday.'));
     } else {
@@ -591,18 +644,18 @@
     scheduleDialogContent.appendChild(scheduleSection);
 
     const submissionSection = createDialogElement('section', 'schedule-detail-section');
-    submissionSection.appendChild(createDialogElement('h3', '', 'Submitted async activities'));
+    submissionSection.appendChild(createDialogElement('h3', '', `Submitted async activities · ${activityDate}`));
     submissionSection.appendChild(createDialogElement(
       'p',
       'schedule-detail-empty',
-      `Showing submissions for ${day} across all activity dates.`
+      `Showing submissions for activity date ${activityDate} only.`
     ));
 
     if (!submissions.length) {
       submissionSection.appendChild(createDialogElement(
         'p',
         'schedule-detail-empty',
-        'No async activities have been submitted for this weekday.'
+        'No async activities have been submitted for this date.'
       ));
     } else {
       submissions.forEach(submission => {
@@ -638,15 +691,15 @@
     scheduleDialogContent.appendChild(submissionSection);
   }
 
-  async function openScheduleDetails(user, day) {
+  async function openScheduleDetails(user, activityDate) {
     const requestId = ++scheduleDetailRequestId;
-    scheduleDialogTitle.textContent = `${user.facultyName} — ${day}`;
+    scheduleDialogTitle.textContent = `${user.facultyName} — ${activityDate}`;
     scheduleDialogContent.replaceChildren(createDialogElement('p', '', 'Loading async activity submissions...'));
     if (!scheduleDialog.open) scheduleDialog.showModal();
 
     try {
       const response = await fetch(
-        `/apiAuth/getAsyncScheduleSubmissions/${encodeURIComponent(user.id)}/${encodeURIComponent(day)}`
+        `/apiAuth/getAsyncScheduleSubmissions/${encodeURIComponent(user.id)}/${encodeURIComponent(activityDate)}`
       );
       const result = await readJsonResponse(response);
       if (!response.ok) {
@@ -657,7 +710,7 @@
       }
       if (requestId !== scheduleDetailRequestId) return;
 
-      renderScheduleDetails(user, day, result.submissions);
+      renderScheduleDetails(user, activityDate, result.submissions);
     } catch (error) {
       if (requestId !== scheduleDetailRequestId) return;
       console.error('Unable to load async activity submissions for admin schedule:', error);
@@ -668,10 +721,10 @@
   }
 
   function applyFiltersAndRender() {
-    renderTableHeaders();
+    const activeDates = getActiveDates();
+    renderTableHeaders(activeDates);
 
     const searchTerm = searchInput.value.trim().toLowerCase();
-    const activeMonths = getActiveMonths();
 
     const filteredUsers = loadedUsers.filter((item) => {
       return (item.facultyName || '').toLowerCase().includes(searchTerm);
@@ -698,12 +751,8 @@
         }
       });
 
-      activeMonths.forEach(() => {
-        for (let w = 1; w <= WEEKS_PER_MONTH; w++) {
-          WEEKDAYS.forEach(day => {
-            tr.appendChild(createScheduleCell(schedulesByDay.get(day), item, day));
-          });
-        }
+      activeDates.forEach(date => {
+        tr.appendChild(createScheduleCell(schedulesByDay.get(date.dayOfWeek), item, date));
       });
 
       asyncTableBody.appendChild(tr);
@@ -712,7 +761,7 @@
     if (!filteredUsers.length) {
       const row = document.createElement('tr');
       const cell = document.createElement('td');
-      cell.colSpan = 2 + activeMonths.length * WEEKS_PER_MONTH * WEEKDAYS.length;
+      cell.colSpan = 2 + activeDates.length;
       cell.textContent = loadedUsers.length
         ? 'No faculty match your search.'
         : 'No faculty schedules found.';
@@ -823,7 +872,7 @@
     if (!cell) return;
     const user = loadedUsers.find(item => String(item.id) === cell.dataset.userId);
     if (!user) return;
-    openScheduleDetails(user, cell.dataset.day);
+    openScheduleDetails(user, cell.dataset.date);
   });
   asyncTableBody.addEventListener('keydown', event => {
     if (event.key !== 'Enter' && event.key !== ' ') return;
@@ -832,7 +881,7 @@
     event.preventDefault();
     const user = loadedUsers.find(item => String(item.id) === cell.dataset.userId);
     if (!user) return;
-    openScheduleDetails(user, cell.dataset.day);
+    openScheduleDetails(user, cell.dataset.date);
   });
   scheduleDialogClose.addEventListener('click', () => scheduleDialog.close());
   scheduleDialog.addEventListener('click', event => {
@@ -846,6 +895,21 @@
     getUsersList('refresh');
   });
   monthSelect.addEventListener('change', applyFiltersAndRender);
+  yearInput.addEventListener('change', () => {
+    if (!yearInput.reportValidity()) {
+      yearInput.value = String(selectedYear);
+      setStatus('Enter a calendar year between 1900 and 9999.', true);
+      return;
+    }
+    const requestedYear = Number(yearInput.value);
+    if (!Number.isSafeInteger(requestedYear)) {
+      yearInput.value = String(selectedYear);
+      setStatus('Enter a valid calendar year.', true);
+      return;
+    }
+    selectedYear = requestedYear;
+    applyFiltersAndRender();
+  });
   refreshBtn.addEventListener('click', () => getUsersList('refresh'));
   loadMoreBtn.addEventListener('click', () => getUsersList('load'));
   updateButtons();

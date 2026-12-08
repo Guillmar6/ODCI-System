@@ -1065,12 +1065,11 @@ router.get('/getDepartments', async function(req, res, next) {
     }
 });
 
-router.get('/getAsyncScheduleSubmissions/:userId/:day', async function(req, res) {
+router.get('/getAsyncScheduleSubmissions/:userId/:activityDate', async function(req, res) {
     const userId = Number(req.params.userId);
-    const day = req.params.day;
-    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    if (!Number.isSafeInteger(userId) || userId <= 0 || !weekdays.includes(day)) {
-        return res.status(400).json({ error: 'The faculty member or weekday is invalid.' });
+    const activityDate = req.params.activityDate;
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !getWeekdayFromDate(activityDate)) {
+        return res.status(400).json({ error: 'The faculty member or activity date is invalid.' });
     }
 
     try {
@@ -1088,9 +1087,9 @@ router.get('/getAsyncScheduleSubmissions/:userId/:day', async function(req, res)
                    submitted_at::date <= activity_date AS "onTime"
             FROM async_activity_submissions
             WHERE user_id = $1
-              AND schedule_day = $2
+              AND activity_date = $2::date
             ORDER BY activity_date DESC, submitted_at DESC, id DESC
-        `, [userId, day]);
+        `, [userId, activityDate]);
         res.status(200).json({ submissions: result.rows });
     } catch (err) {
         console.error('Unable to fetch async activity submissions for admin schedule:', err);
