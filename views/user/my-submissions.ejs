@@ -1,11 +1,11 @@
 <main class="submissions-page">
-  <header class="submissions-header">
+  <div class="submissions-header">
     <div>
       <h1>My Submissions</h1>
       <p>Review your asynchronous activity submissions and submitted proof.</p>
     </div>
     <button type="button" class="submissions-refresh" id="submissionsRefreshBtn">Refresh</button>
-  </header>
+  </div>
 
   <section class="submissions-card" aria-labelledby="submissionsHeading">
     <h2 id="submissionsHeading">Asynchronous activity history</h2>
@@ -30,6 +30,14 @@
   </section>
 </main>
 
+<dialog class="submission-proof-dialog" id="submissionProofDialog" aria-labelledby="submissionProofTitle">
+  <div class="submission-proof-dialog-header">
+    <h2 id="submissionProofTitle">Proof preview</h2>
+    <button type="button" id="submissionProofClose" aria-label="Close proof preview">&times;</button>
+  </div>
+  <iframe id="submissionProofFrame" title="Submitted proof preview"></iframe>
+</dialog>
+
 <style>
   .submissions-page {
     --submissions-border: #e3e7de;
@@ -39,6 +47,7 @@
     padding: 28px;
     color: #1c241e;
     font-family: system-ui, -apple-system, 'Inter', sans-serif;
+    padding: 50px;
   }
 
   .submissions-header {
@@ -132,10 +141,75 @@
     white-space: nowrap;
   }
 
-  .submissions-table a {
+  .submissions-table a,
+  .submission-proof-view {
     color: var(--submissions-green);
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+
+  .submission-proof-view {
+    padding: 0;
+    border: 0;
+    background: none;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .submission-proof-actions {
+    display: flex;
+    gap: 12px;
+    white-space: nowrap;
+  }
+
+  .submission-proof-dialog {
+    width: min(1000px, calc(100vw - 32px));
+    height: min(85vh, 760px);
+    max-width: none;
+    max-height: none;
+    padding: 0;
+    border: 1px solid var(--submissions-border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 20px 60px rgb(0 0 0 / 25%);
+  }
+
+  .submission-proof-dialog::backdrop {
+    background: rgb(0 0 0 / 55%);
+  }
+
+  .submission-proof-dialog-header {
+    display: flex;
+    height: 58px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 0 18px;
+    border-bottom: 1px solid var(--submissions-border);
+  }
+
+  .submission-proof-dialog-header h2 {
+    margin: 0;
+    font-size: 1rem;
+  }
+
+  #submissionProofClose {
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--submissions-border);
+    border-radius: 7px;
+    background: #fff;
+    color: #1c241e;
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  #submissionProofFrame {
+    display: block;
+    width: 100%;
+    height: calc(100% - 58px);
+    border: 0;
   }
 
   .submission-description {
@@ -171,6 +245,28 @@
     const status = document.getElementById('submissionsStatus');
     const submissionsBody = document.getElementById('submissionsBody');
     const refreshBtn = document.getElementById('submissionsRefreshBtn');
+    const proofDialog = document.getElementById('submissionProofDialog');
+    const proofFrame = document.getElementById('submissionProofFrame');
+
+    submissionsBody.addEventListener('click', event => {
+      const viewButton = event.target.closest('.submission-proof-view');
+      if (!viewButton) return;
+
+      proofFrame.src = viewButton.dataset.proofUrl;
+      proofDialog.showModal();
+    });
+
+    document.getElementById('submissionProofClose').addEventListener('click', () => {
+      proofDialog.close();
+    });
+
+    proofDialog.addEventListener('click', event => {
+      if (event.target === proofDialog) proofDialog.close();
+    });
+
+    proofDialog.addEventListener('close', () => {
+      proofFrame.removeAttribute('src');
+    });
 
     function setStatus(message, isError) {
       status.textContent = message;
@@ -185,17 +281,31 @@
     }
 
     function createProofLink(submission) {
-      const link = document.createElement('a');
       if (submission.proofType === 'file') {
-        link.href = `/apiUser/myAsyncActivities/${encodeURIComponent(submission.id)}/proof`;
-        link.textContent = submission.proofName || 'Download attachment';
-        return link;
+        const proofUrl = `/apiUser/myAsyncActivities/${encodeURIComponent(submission.id)}/proof`;
+        const actions = document.createElement('div');
+        actions.className = 'submission-proof-actions';
+
+        const viewButton = document.createElement('button');
+        viewButton.type = 'button';
+        viewButton.className = 'submission-proof-view';
+        viewButton.dataset.proofUrl = `${proofUrl}?view=1`;
+        viewButton.textContent = 'View';
+        actions.appendChild(viewButton);
+
+        const downloadLink = document.createElement('a');
+        downloadLink.href = proofUrl;
+        downloadLink.textContent = 'Download';
+        downloadLink.setAttribute('download', submission.proofName || '');
+        actions.appendChild(downloadLink);
+        return actions;
       }
 
       if (submission.proofType === 'link') {
         try {
           const parsed = new URL(submission.proofLink || '');
           if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+            const link = document.createElement('a');
             link.href = parsed.href;
             link.target = '_blank';
             link.rel = 'noopener noreferrer';

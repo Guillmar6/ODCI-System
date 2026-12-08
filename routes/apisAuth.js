@@ -446,17 +446,26 @@ userTicketsRouter.get('/myAsyncActivities/:id/proof', async function(req, res) {
             return res.status(500).json({ error: 'Unable to access the proof attachment.' });
         }
 
-        res.download(filePath, result.rows[0].proof_name || 'proof', function(err) {
+        const sendFile = req.query.view === '1'
+            ? function(callback) {
+                res.set('Content-Disposition', 'inline');
+                res.sendFile(filePath, callback);
+            }
+            : function(callback) {
+                res.download(filePath, result.rows[0].proof_name || 'proof', callback);
+            };
+
+        sendFile(function(err) {
             if (err) {
                 if (!res.headersSent) {
-                    console.error('Unable to download async activity proof:', err);
+                    console.error('Unable to retrieve async activity proof:', err);
                     res.status(err.code === 'ENOENT' ? 404 : 500).json({
                         error: err.code === 'ENOENT'
                             ? 'Proof attachment is no longer available.'
-                            : 'Unable to download the proof attachment.'
+                            : 'Unable to retrieve the proof attachment.'
                     });
                 } else {
-                    console.error('Async activity proof download failed:', err);
+                    console.error('Async activity proof response failed:', err);
                 }
             }
         });
