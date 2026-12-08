@@ -16,11 +16,9 @@
         <option value="ALL">All Months (1–12)</option>
       </select>
 
-      <button type="button" id="refreshBtn" title="Refresh" onclick="getUsersList(0, departmentVal, 'refresh')">
+      <button type="button" id="refreshBtn" title="Refresh">
         <img src="/images/refresh.png" alt="Refresh">
       </button>
-
-      <button type="button" id="btnSample">Sample</button>
     </div>
   </div>
 
@@ -37,18 +35,13 @@
     </div>
 
     <div id="async-scheduleFoot">
-      <button type="button" class="loadMoreBtn" onclick="getUsersList(offsetVal, departmentVal, 'load')">Load more user</button>
-      <span id="spaceBtn"></span>
-      <button type="button" class="loadMoreBtn" onclick="getUsersList(offsetVal, departmentVal, 'load')">Load more user</button>
+      <span id="schedulesStatus" role="status" aria-live="polite">Loading async schedules...</span>
+      <button type="button" class="loadMoreBtn" id="loadMoreBtn">Load more users</button>
     </div>
   </div>
 
   <div id="scheduleLegend">
-    <span><strong>Click cell to cycle:</strong></span>
-    <span class="badge status-async">Completed</span>
-    <span class="badge status-sync">Assigned</span>
-    <span class="badge status-leave">Late</span>
-    <span>Empty</span>
+    <span>Schedule details are loaded from faculty uploads and repeat weekly across the calendar.</span>
   </div>
 </div>
 
@@ -151,24 +144,6 @@
     object-fit: contain;
   }
 
-  #btnSample {
-    height: 40px;
-    padding: 0 20px;
-    border: none;
-    border-radius: 8px;
-    background-color: var(--primary);
-    color: #ffffff;
-    font-size: 0.875rem;
-    font-weight: 600;
-    cursor: pointer;
-    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
-    transition: background-color 0.15s;
-  }
-
-  #btnSample:hover {
-    background-color: var(--primary-hover);
-  }
-
   /* Scrollable Table Container */
   #async-schedulesTableContainer {
     width: 100%;
@@ -249,53 +224,57 @@
     background-color: #f8fafc;
   }
 
-  /* Schedule Cells & Badges */
+  /* Schedule cells */
   td.schedule-cell {
     width: 105px;
     min-width: 105px;
     height: 54px;
-    cursor: pointer;
-    user-select: none;
-    transition: background-color 0.12s;
+    white-space: normal !important;
   }
 
-  td.schedule-cell:hover {
-    background-color: #f1f5f9;
-  }
-
-  .dept-pill {
-    display: inline-block;
-    padding: 3px 9px;
+  .schedule-entry {
+    display: block;
+    min-width: 75px;
+    max-width: 160px;
+    margin: 2px auto;
+    padding: 4px 6px;
     border-radius: 6px;
-    background-color: #e2e8f0;
-    color: #334155;
-    font-size: 0.75rem;
-    font-weight: 600;
+    background-color: #dcfce7;
+    color: #166534;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 0.72rem;
+    line-height: 1.3;
   }
 
-  .badge {
-    display: inline-block;
-    padding: 3px 10px;
-    border-radius: 999px;
-    font-size: 0.75rem;
-    font-weight: 600;
+  .schedule-entry-time {
+    display: block;
+    margin-bottom: 2px;
+    font-weight: 700;
   }
 
-  .status-async { background-color: #dcfce7; color: #166534; }
-  .status-sync  { background-color: #dbeafe; color: #1e40af; }
-  .status-leave { background-color: #fee2e2; color: #991b1b; }
+  .schedule-empty {
+    color: #94a3b8;
+  }
 
   /* Footer & Legend */
   #async-scheduleFoot {
     display: flex;
     align-items: center;
+    gap: 12px;
     padding: 14px 20px;
     border-top: 1px solid var(--border);
     background-color: #f8fafc;
   }
 
-  #spaceBtn {
+  #schedulesStatus {
     flex: 1;
+    color: var(--text-muted);
+    font-size: 0.82rem;
+  }
+
+  #schedulesStatus.is-error {
+    color: #b42318;
   }
 
   .loadMoreBtn {
@@ -314,6 +293,11 @@
     background-color: #e2e8f0;
   }
 
+  .loadMoreBtn:disabled {
+    cursor: wait;
+    opacity: 0.6;
+  }
+
   #scheduleLegend {
     margin-top: 12px;
     display: flex;
@@ -326,10 +310,8 @@
 </style>
 
 <script>
-  var offsetVal = 0;
-  var departmentVal = null;
-  var previousDataGetUsers;
-
+  let offsetVal = 0;
+  let departmentVal = null;
   const asyncTableBody = document.getElementById('async-schedulesTableBody');
   const theadMonths = document.getElementById('theadMonths');
   const theadWeeks = document.getElementById('theadWeeks');
@@ -337,17 +319,19 @@
   const searchInput = document.getElementById('searchFacultyInput');
   const deptSelect = document.getElementById('departmentFilterSelect');
   const monthSelect = document.getElementById('monthFilterSelect');
+  const refreshBtn = document.getElementById('refreshBtn');
+  const loadMoreBtn = document.getElementById('loadMoreBtn');
+  const schedulesStatus = document.getElementById('schedulesStatus');
 
   const TOTAL_MONTHS = 12;
   const WEEKS_PER_MONTH = 4;
-  const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"];
-  const STATUSES = ["", "Async", "Sync", "Leave"];
+  const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   let loadedUsers = [];
-  let cachedDepartments = [];
-  let scheduleState = {}; // key: `${userKey}-${month}-${week}-${day}` -> status
+  let hasMore = true;
+  let isLoading = false;
+  let departmentsLoaded = false;
 
-  // Populate Month dropdown (All Months or Month 1..12)
   for (let m = 1; m <= TOTAL_MONTHS; m++) {
     const opt = document.createElement('option');
     opt.value = String(m);
@@ -365,15 +349,15 @@
   function renderTableHeaders() {
     const activeMonths = getActiveMonths();
 
-    let monthsHtml = `<th class="col-dept"></th><th class="col-name"></th>`;
-    let weeksHtml  = `<th class="col-dept"></th><th class="col-name"></th>`;
-    let daysHtml   = `<th class="col-dept">Department</th><th class="col-name">Faculty Name</th>`;
+    let monthsHtml = '<th class="col-dept"></th><th class="col-name"></th>';
+    let weeksHtml = '<th class="col-dept"></th><th class="col-name"></th>';
+    let daysHtml = '<th class="col-dept">Department</th><th class="col-name">Faculty Name</th>';
 
-    activeMonths.forEach((m) => {
+    activeMonths.forEach(m => {
       monthsHtml += `<th colspan="${WEEKS_PER_MONTH * WEEKDAYS.length}">Month ${m}</th>`;
       for (let w = 1; w <= WEEKS_PER_MONTH; w++) {
         weeksHtml += `<th colspan="${WEEKDAYS.length}">Week ${w}</th>`;
-        WEEKDAYS.forEach((day) => {
+        WEEKDAYS.forEach(day => {
           daysHtml += `<th>${day}</th>`;
         });
       }
@@ -384,154 +368,196 @@
     theadDays.innerHTML = daysHtml;
   }
 
-  function getBadgeHtml(status) {
-    if (!status) return '';
-    return `<span class="badge status-${status.toLowerCase()}">${status}</span>`;
+  function setStatus(message, isError = false) {
+    schedulesStatus.textContent = message;
+    schedulesStatus.classList.toggle('is-error', isError);
+  }
+
+  function createScheduleCell(schedules) {
+    const cell = document.createElement('td');
+    cell.className = 'schedule-cell';
+    if (!schedules.length) {
+      cell.classList.add('schedule-empty');
+      cell.textContent = '—';
+      return cell;
+    }
+
+    schedules.forEach(schedule => {
+      const entry = document.createElement('span');
+      entry.className = 'schedule-entry';
+
+      const time = document.createElement('strong');
+      time.className = 'schedule-entry-time';
+      time.textContent = `${schedule.startTime}–${schedule.endTime}`;
+      entry.appendChild(time);
+
+      const description = document.createElement('span');
+      description.textContent = schedule.scheduleText;
+      entry.appendChild(description);
+      cell.appendChild(entry);
+    });
+
+    return cell;
   }
 
   function applyFiltersAndRender() {
     renderTableHeaders();
 
     const searchTerm = searchInput.value.trim().toLowerCase();
-    const selectedDept = deptSelect.value;
     const activeMonths = getActiveMonths();
 
     const filteredUsers = loadedUsers.filter((item) => {
-      const matchesName = (item.facultyName || '').toLowerCase().includes(searchTerm);
-      const matchesDept = !selectedDept || item.deptName === selectedDept;
-      return matchesName && matchesDept;
+      return (item.facultyName || '').toLowerCase().includes(searchTerm);
     });
 
-    asyncTableBody.innerHTML = '';
+    asyncTableBody.replaceChildren();
 
-    filteredUsers.forEach((item) => {
+    filteredUsers.forEach(item => {
       const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td class="col-dept"><span class="dept-pill">${item.deptName}</span></td>
-        <td class="col-name">${item.facultyName}</td>
-      `;
+      const departmentCell = document.createElement('td');
+      departmentCell.className = 'col-dept';
+      departmentCell.textContent = item.departmentName || 'N/A';
+      tr.appendChild(departmentCell);
 
-      activeMonths.forEach((m) => {
+      const facultyCell = document.createElement('td');
+      facultyCell.className = 'col-name';
+      facultyCell.textContent = item.facultyName;
+      tr.appendChild(facultyCell);
+
+      const schedulesByDay = new Map(WEEKDAYS.map(day => [day, []]));
+      item.schedules.forEach(schedule => {
+        if (schedulesByDay.has(schedule.dayOfWeek)) {
+          schedulesByDay.get(schedule.dayOfWeek).push(schedule);
+        }
+      });
+
+      activeMonths.forEach(() => {
         for (let w = 1; w <= WEEKS_PER_MONTH; w++) {
-          for (let d = 1; d <= WEEKDAYS.length; d++) {
-            const key = `${item.userKey}-${m}-${w}-${d}`;
-            const currentVal = scheduleState[key] || '';
-
-            const td = document.createElement('td');
-            td.className = 'schedule-cell';
-            td.innerHTML = getBadgeHtml(currentVal);
-
-            td.addEventListener('click', () => {
-              const latestVal = scheduleState[key] || '';
-              const nextStatus = STATUSES[(STATUSES.indexOf(latestVal) + 1) % STATUSES.length];
-              scheduleState[key] = nextStatus;
-              td.innerHTML = getBadgeHtml(nextStatus);
-            });
-
-            tr.appendChild(td);
-          }
+          WEEKDAYS.forEach(day => {
+            tr.appendChild(createScheduleCell(schedulesByDay.get(day)));
+          });
         }
       });
 
       asyncTableBody.appendChild(tr);
     });
+
+    if (!filteredUsers.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 2 + activeMonths.length * WEEKS_PER_MONTH * WEEKDAYS.length;
+      cell.textContent = loadedUsers.length
+        ? 'No faculty match your search.'
+        : 'No faculty schedules found.';
+      cell.className = 'schedule-empty';
+      row.appendChild(cell);
+      asyncTableBody.appendChild(row);
+    }
   }
 
   function populateDepartmentFilter(departments) {
-    const currentValue = deptSelect.value;
-    deptSelect.innerHTML = `<option value="">All Departments</option>`;
-    departments.forEach((dept) => {
+    deptSelect.replaceChildren();
+    const allDepartments = document.createElement('option');
+    allDepartments.value = '';
+    allDepartments.textContent = 'All Departments';
+    deptSelect.appendChild(allDepartments);
+
+    departments.forEach(dept => {
       const opt = document.createElement('option');
-      opt.value = dept.department_name;
+      opt.value = String(dept.id);
       opt.textContent = dept.department_name;
       deptSelect.appendChild(opt);
     });
-    deptSelect.value = currentValue;
   }
 
-  async function getUsersList(offset = offsetVal, department = departmentVal, refreshOrLoad = 'refresh') {
-    if (!refreshOrLoad) return alert('Something went wrong.');
+  async function readJsonResponse(response) {
+    try {
+      return await response.json();
+    } catch (error) {
+      throw new Error('The server returned an invalid response.');
+    }
+  }
 
-    if (refreshOrLoad === 'refresh') {
+  function updateButtons() {
+    refreshBtn.disabled = isLoading;
+    loadMoreBtn.disabled = isLoading || !hasMore;
+  }
+
+  async function loadDepartments() {
+    const response = await fetch('/apiAuth/getDepartments');
+    const result = await readJsonResponse(response);
+    if (!response.ok) {
+      throw new Error(result.error || `Unable to load departments (status ${response.status}).`);
+    }
+    if (!result || !Array.isArray(result.departments)) {
+      throw new Error('The departments response is invalid.');
+    }
+    populateDepartmentFilter(result.departments);
+    departmentsLoaded = true;
+  }
+
+  async function getUsersList(mode = 'refresh') {
+    if (isLoading || (mode === 'load' && !hasMore)) return;
+    const isRefresh = mode === 'refresh';
+    if (isRefresh) {
       offsetVal = 0;
       loadedUsers = [];
+      hasMore = true;
+      applyFiltersAndRender();
     }
 
+    isLoading = true;
+    updateButtons();
+    setStatus('Loading async schedules...');
+
     try {
-      const departmentsResponse = await fetch('/apiAuth/getDepartments');
-      if (!departmentsResponse.ok) {
-        return console.error('Error fetching departments: ' + departmentsResponse.status);
+      if (!departmentsLoaded) {
+        await loadDepartments();
       }
-      const departments = await departmentsResponse.json();
-      cachedDepartments = departments.departments || [];
-      populateDepartmentFilter(cachedDepartments);
 
-      const data = {
-        offset: refreshOrLoad === 'refresh' ? 0 : offset,
-        department: department
-      };
-
-      const response = await fetch('/apiAuth/getUsersList', {
+      const response = await fetch('/apiAuth/getAsyncSchedules', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json'
         },
-        body: JSON.stringify(data)
+        body: JSON.stringify({
+          offset: isRefresh ? 0 : offsetVal,
+          department: departmentVal
+        })
       });
-
+      const result = await readJsonResponse(response);
       if (!response.ok) {
-        return alert('Error fetching users: ' + response.status);
+        throw new Error(result.error || `Unable to load async schedules (status ${response.status}).`);
+      }
+      if (!result || !Array.isArray(result.users) || typeof result.hasMore !== 'boolean') {
+        throw new Error('The async schedules response is invalid.');
       }
 
-      const result = await response.json();
-      if (refreshOrLoad === 'refresh') {
-        previousDataGetUsers = JSON.stringify(result);
-      }
-
-      result.forEach((row, index) => {
-        const deptObj = cachedDepartments[row.department - 1];
-        const deptName = deptObj ? deptObj.department_name : (row.department || 'N/A');
-        const userKey = row.id ?? row.user_id ?? `${deptName}-${row.faculty_name}-${loadedUsers.length + index}`;
-
-        loadedUsers.push({
-          userKey,
-          deptName,
-          facultyName: row.faculty_name
-        });
-      });
-
+      loadedUsers = isRefresh ? result.users : loadedUsers.concat(result.users);
       offsetVal = loadedUsers.length;
+      hasMore = result.hasMore;
       applyFiltersAndRender();
+      setStatus(loadedUsers.length
+        ? `Showing ${loadedUsers.length} faculty${hasMore ? ' loaded' : ''}.`
+        : 'No faculty schedules found.');
     } catch (err) {
-      console.error(err);
+      console.error('Unable to load admin async schedules:', err);
+      if (isRefresh) hasMore = false;
+      setStatus(err.message || 'Unable to load async schedules.', true);
+    } finally {
+      isLoading = false;
+      updateButtons();
     }
   }
 
-  // Sample button populates sample statuses for visible/loaded rows
-  document.getElementById('btnSample').addEventListener('click', () => {
-    scheduleState = {};
-    loadedUsers.forEach((item, uIdx) => {
-      for (let m = 1; m <= TOTAL_MONTHS; m++) {
-        for (let w = 1; w <= WEEKS_PER_MONTH; w++) {
-          for (let d = 1; d <= WEEKDAYS.length; d++) {
-            const key = `${item.userKey}-${m}-${w}-${d}`;
-            if ((uIdx + m + w + d) % 4 === 0) scheduleState[key] = 'Async';
-            else if ((uIdx + d) % 6 === 0) scheduleState[key] = 'Sync';
-          }
-        }
-      }
-    });
-    applyFiltersAndRender();
-  });
-
-  // Live filter listeners
   searchInput.addEventListener('input', applyFiltersAndRender);
-  deptSelect.addEventListener('change', (e) => {
-    departmentVal = e.target.value || null;
-    applyFiltersAndRender();
+  deptSelect.addEventListener('change', event => {
+    departmentVal = event.target.value || null;
+    getUsersList('refresh');
   });
   monthSelect.addEventListener('change', applyFiltersAndRender);
-
-  // Initial load
-  getUsersList(null, departmentVal, 'refresh');
+  refreshBtn.addEventListener('click', () => getUsersList('refresh'));
+  loadMoreBtn.addEventListener('click', () => getUsersList('load'));
+  updateButtons();
+  getUsersList('refresh');
 </script>

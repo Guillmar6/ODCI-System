@@ -716,7 +716,100 @@ router.get('/getDepartments', async function(req, res, next) {
         `);
         res.status(200).json({departments: result.rows});
     } catch (err) {
-        console.error(err);
+        console.error('Unable to fetch departments:', err);
+        res.status(500).json({ error: 'Unable to load departments.' });
+    }
+});
+
+router.post('/getAsyncSchedules', async function(req, res) {
+    const body = req.body || {};
+    const offset = body.offset === undefined || body.offset === null
+        ? 0
+        : Number(body.offset);
+    const departmentValue = body.department;
+    const departmentId = departmentValue === undefined || departmentValue === null || departmentValue === ''
+        ? null
+        : Number(departmentValue);
+
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+        return res.status(400).json({ error: 'The schedule page offset is invalid.' });
+    }
+    if (departmentId !== null && (!Number.isSafeInteger(departmentId) || departmentId <= 0)) {
+        return res.status(400).json({ error: 'The selected department is invalid.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            WITH page_users AS (
+                SELECT users.id AS user_id,
+                       users.faculty_name,
+                       users.department AS department_id,
+                       departments.department_name
+                FROM users
+                LEFT JOIN departments ON departments.id = users.department
+                WHERE ($1::integer IS NULL OR users.department = $1)
+                ORDER BY users.faculty_name ASC, users.id ASC
+                LIMIT 21 OFFSET $2
+            )
+            SELECT page_users.user_id,
+                   page_users.faculty_name,
+                   page_users.department_id,
+                   page_users.department_name,
+                   schedules.id AS schedule_id,
+                   schedules.day_of_week AS "dayOfWeek",
+                   TO_CHAR(schedules.start_time, 'HH24:MI') AS "startTime",
+                   TO_CHAR(schedules.end_time, 'HH24:MI') AS "endTime",
+                   schedules.schedule_text AS "scheduleText"
+            FROM page_users
+            LEFT JOIN user_async_schedules AS schedules
+                ON schedules.user_id = page_users.user_id
+            ORDER BY page_users.faculty_name ASC,
+                     page_users.user_id ASC,
+                     CASE schedules.day_of_week
+                         WHEN 'Monday' THEN 1
+                         WHEN 'Tuesday' THEN 2
+                         WHEN 'Wednesday' THEN 3
+                         WHEN 'Thursday' THEN 4
+                         WHEN 'Friday' THEN 5
+                         WHEN 'Saturday' THEN 6
+                         ELSE 7
+                     END,
+                     schedules.start_time,
+                     schedules.id
+        `, [departmentId, offset]);
+
+        const usersById = new Map();
+        result.rows.forEach(row => {
+            let user = usersById.get(row.user_id);
+            if (!user) {
+                user = {
+                    id: row.user_id,
+                    facultyName: row.faculty_name,
+                    departmentId: row.department_id,
+                    departmentName: row.department_name,
+                    schedules: []
+                };
+                usersById.set(row.user_id, user);
+            }
+
+            if (row.schedule_id !== null) {
+                user.schedules.push({
+                    dayOfWeek: row.dayOfWeek,
+                    startTime: row.startTime,
+                    endTime: row.endTime,
+                    scheduleText: row.scheduleText
+                });
+            }
+        });
+
+        const page = Array.from(usersById.values());
+        res.status(200).json({
+            users: page.slice(0, 20),
+            hasMore: page.length > 20
+        });
+    } catch (err) {
+        console.error('Unable to fetch async schedules for admin:', err);
+        res.status(500).json({ error: 'Unable to load async schedules.' });
     }
 });
 
