@@ -126,6 +126,15 @@
     box-shadow: 0 6px 14px rgba(22, 28, 24, 0.06);
   }
 
+  .stat-card-filter {
+    cursor: pointer;
+  }
+
+  .stat-card-filter:focus-visible {
+    outline: 2px solid var(--tk-green);
+    outline-offset: 2px;
+  }
+
   .stat-label {
     font-size: 0.8rem;
     font-weight: 500;
@@ -478,16 +487,31 @@
       const cards = [
         { label: 'Total no of tickets submitted this week', value: ticketsThisWeek },
         { label: 'Ticket resolution rate this week', value: `${rate}%` },
-        { label: 'Resolved', value: resolvedCount },
-        { label: 'Pending', value: pendingCount }
+        { label: 'Resolved', value: resolvedCount, filter: 'Resolved' },
+        { label: 'Pending', value: pendingCount, filter: 'Pending' }
       ];
 
       statsGrid.innerHTML = cards.map(card => `
-        <div class="stat-card">
+        <div
+          class="stat-card${card.filter ? ' stat-card-filter' : ''}"
+          ${card.filter ? `role="button" tabindex="0" data-filter="${card.filter}" aria-pressed="${activeFilter === card.filter}"` : ''}
+        >
           <div class="stat-label">${card.label}</div>
           <div class="stat-value">${card.value}</div>
         </div>
       `).join('');
+    }
+
+    function setActiveFilter(filter) {
+      activeFilter = filter;
+      filterGroup.querySelectorAll('.filter-btn').forEach(button => {
+        button.classList.toggle('active', button.dataset.filter === filter);
+      });
+      statsGrid.querySelectorAll('.stat-card[data-filter]').forEach(card => {
+        const isActive = card.dataset.filter === filter;
+        card.setAttribute('aria-pressed', String(isActive));
+      });
+      renderTable();
     }
 
     function renderTable() {
@@ -609,10 +633,21 @@
     filterGroup.addEventListener('click', (e) => {
       const btn = e.target.closest('.filter-btn');
       if (!btn) return;
-      activeFilter = btn.dataset.filter;
-      filterGroup.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
-      btn.classList.add('active');
-      renderTable();
+      setActiveFilter(btn.dataset.filter);
+    });
+
+    statsGrid.addEventListener('click', (e) => {
+      const card = e.target.closest('.stat-card[data-filter]');
+      if (!card) return;
+      setActiveFilter(card.dataset.filter);
+    });
+
+    statsGrid.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      const card = e.target.closest('.stat-card[data-filter]');
+      if (!card) return;
+      e.preventDefault();
+      setActiveFilter(card.dataset.filter);
     });
 
     ticketsTableBody.addEventListener('click', (e) => {
