@@ -45,6 +45,17 @@
   </div>
 </div>
 
+<dialog id="scheduleDetailsDialog" class="schedule-details-dialog" aria-labelledby="scheduleDialogTitle">
+  <div class="schedule-dialog-header">
+    <div>
+      <h2 id="scheduleDialogTitle">Async schedule details</h2>
+      <p>On time means submitted by the end of the activity date; later submissions are marked late.</p>
+    </div>
+    <button type="button" id="scheduleDialogClose" aria-label="Close schedule details">&times;</button>
+  </div>
+  <div id="scheduleDialogContent" class="schedule-dialog-content"></div>
+</dialog>
+
 <style>
   :root {
     --primary: #183F30;
@@ -230,6 +241,16 @@
     min-width: 105px;
     height: 54px;
     white-space: normal !important;
+    cursor: pointer;
+  }
+
+  td.schedule-cell:hover {
+    background-color: #f0fdf4;
+  }
+
+  td.schedule-cell:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: -2px;
   }
 
   .schedule-entry {
@@ -255,6 +276,135 @@
 
   .schedule-empty {
     color: #94a3b8;
+  }
+
+  .schedule-details-dialog {
+    width: min(850px, calc(100vw - 32px));
+    max-width: none;
+    max-height: 85vh;
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--bg-surface);
+    color: var(--text-main);
+    box-shadow: 0 20px 60px rgb(15 23 42 / 25%);
+  }
+
+  .schedule-details-dialog::backdrop {
+    background: rgb(15 23 42 / 48%);
+  }
+
+  .schedule-dialog-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--border);
+    background: var(--header-bg);
+  }
+
+  .schedule-dialog-header h2 {
+    margin: 0;
+    font-size: 1.1rem;
+  }
+
+  .schedule-dialog-header p {
+    margin: 6px 0 0;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+  }
+
+  #scheduleDialogClose {
+    flex: 0 0 auto;
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--bg-surface);
+    color: var(--text-main);
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .schedule-dialog-content {
+    max-height: calc(85vh - 76px);
+    overflow: auto;
+    padding: 18px 22px;
+  }
+
+  .schedule-detail-section + .schedule-detail-section {
+    margin-top: 22px;
+  }
+
+  .schedule-detail-section h3 {
+    margin: 0 0 10px;
+    font-size: 0.95rem;
+  }
+
+  .schedule-detail-empty {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.86rem;
+  }
+
+  .schedule-detail-entry,
+  .submission-detail-card {
+    margin-top: 8px;
+    padding: 12px 14px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #f8fafc;
+  }
+
+  .schedule-detail-time {
+    color: #166534;
+    font-size: 0.84rem;
+  }
+
+  .schedule-detail-text,
+  .submission-detail-meta,
+  .submission-detail-description {
+    margin: 5px 0 0;
+    color: var(--text-muted);
+    font-size: 0.84rem;
+    white-space: pre-line;
+  }
+
+  .submission-detail-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .submission-detail-header h4 {
+    margin: 0;
+    font-size: 0.88rem;
+  }
+
+  .submission-timing {
+    flex: 0 0 auto;
+    padding: 4px 8px;
+    border-radius: 999px;
+    font-size: 0.72rem;
+    font-weight: 700;
+  }
+
+  .submission-timing.on-time {
+    background: #dcfce7;
+    color: #166534;
+  }
+
+  .submission-timing.late {
+    background: #fee2e2;
+    color: #b42318;
+  }
+
+  .schedule-dialog-content .is-error {
+    color: #b42318;
   }
 
   /* Footer & Legend */
@@ -322,6 +472,10 @@
   const refreshBtn = document.getElementById('refreshBtn');
   const loadMoreBtn = document.getElementById('loadMoreBtn');
   const schedulesStatus = document.getElementById('schedulesStatus');
+  const scheduleDialog = document.getElementById('scheduleDetailsDialog');
+  const scheduleDialogTitle = document.getElementById('scheduleDialogTitle');
+  const scheduleDialogContent = document.getElementById('scheduleDialogContent');
+  const scheduleDialogClose = document.getElementById('scheduleDialogClose');
 
   const TOTAL_MONTHS = 12;
   const WEEKS_PER_MONTH = 4;
@@ -331,6 +485,7 @@
   let hasMore = true;
   let isLoading = false;
   let departmentsLoaded = false;
+  let scheduleDetailRequestId = 0;
 
   for (let m = 1; m <= TOTAL_MONTHS; m++) {
     const opt = document.createElement('option');
@@ -373,9 +528,15 @@
     schedulesStatus.classList.toggle('is-error', isError);
   }
 
-  function createScheduleCell(schedules) {
+  function createScheduleCell(schedules, user, day) {
     const cell = document.createElement('td');
     cell.className = 'schedule-cell';
+    cell.tabIndex = 0;
+    cell.setAttribute('role', 'button');
+    cell.setAttribute('aria-haspopup', 'dialog');
+    cell.setAttribute('aria-label', `View ${day} schedule and async activity submissions for ${user.facultyName}`);
+    cell.dataset.userId = String(user.id);
+    cell.dataset.day = day;
     if (!schedules.length) {
       cell.classList.add('schedule-empty');
       cell.textContent = '—';
@@ -398,6 +559,112 @@
     });
 
     return cell;
+  }
+
+  function createDialogElement(tagName, className, text) {
+    const element = document.createElement(tagName);
+    if (className) element.className = className;
+    if (text) element.textContent = text;
+    return element;
+  }
+
+  function renderScheduleDetails(user, day, submissions) {
+    scheduleDialogContent.replaceChildren();
+
+    const scheduleSection = createDialogElement('section', 'schedule-detail-section');
+    scheduleSection.appendChild(createDialogElement('h3', '', 'Recurring async schedule'));
+    const schedules = user.schedules.filter(schedule => schedule.dayOfWeek === day);
+    if (!schedules.length) {
+      scheduleSection.appendChild(createDialogElement('p', 'schedule-detail-empty', 'No schedule is set for this weekday.'));
+    } else {
+      schedules.forEach(schedule => {
+        const entry = createDialogElement('div', 'schedule-detail-entry');
+        entry.appendChild(createDialogElement(
+          'strong',
+          'schedule-detail-time',
+          `${schedule.startTime}–${schedule.endTime}`
+        ));
+        entry.appendChild(createDialogElement('p', 'schedule-detail-text', schedule.scheduleText));
+        scheduleSection.appendChild(entry);
+      });
+    }
+    scheduleDialogContent.appendChild(scheduleSection);
+
+    const submissionSection = createDialogElement('section', 'schedule-detail-section');
+    submissionSection.appendChild(createDialogElement('h3', '', 'Submitted async activities'));
+    submissionSection.appendChild(createDialogElement(
+      'p',
+      'schedule-detail-empty',
+      `Showing submissions for ${day} across all activity dates.`
+    ));
+
+    if (!submissions.length) {
+      submissionSection.appendChild(createDialogElement(
+        'p',
+        'schedule-detail-empty',
+        'No async activities have been submitted for this weekday.'
+      ));
+    } else {
+      submissions.forEach(submission => {
+        const card = createDialogElement('article', 'submission-detail-card');
+        const header = createDialogElement('div', 'submission-detail-header');
+        header.appendChild(createDialogElement(
+          'h4',
+          '',
+          `${submission.courseCode} — ${submission.activityTitle}`
+        ));
+        header.appendChild(createDialogElement(
+          'span',
+          `submission-timing ${submission.onTime ? 'on-time' : 'late'}`,
+          submission.onTime ? 'On time' : 'Late'
+        ));
+        card.appendChild(header);
+        card.appendChild(createDialogElement(
+          'p',
+          'submission-detail-meta',
+          `Activity date: ${submission.activityDate} · Submitted: ${submission.submittedAt}`
+        ));
+        card.appendChild(createDialogElement(
+          'p',
+          'submission-detail-meta',
+          `Scheduled: ${submission.scheduleStart}–${submission.scheduleEnd} · ${submission.scheduleText}`
+        ));
+        if (submission.description) {
+          card.appendChild(createDialogElement('p', 'submission-detail-description', submission.description));
+        }
+        submissionSection.appendChild(card);
+      });
+    }
+    scheduleDialogContent.appendChild(submissionSection);
+  }
+
+  async function openScheduleDetails(user, day) {
+    const requestId = ++scheduleDetailRequestId;
+    scheduleDialogTitle.textContent = `${user.facultyName} — ${day}`;
+    scheduleDialogContent.replaceChildren(createDialogElement('p', '', 'Loading async activity submissions...'));
+    if (!scheduleDialog.open) scheduleDialog.showModal();
+
+    try {
+      const response = await fetch(
+        `/apiAuth/getAsyncScheduleSubmissions/${encodeURIComponent(user.id)}/${encodeURIComponent(day)}`
+      );
+      const result = await readJsonResponse(response);
+      if (!response.ok) {
+        throw new Error(result.error || `Unable to load submissions (status ${response.status}).`);
+      }
+      if (!result || !Array.isArray(result.submissions)) {
+        throw new Error('The async activity submissions response is invalid.');
+      }
+      if (requestId !== scheduleDetailRequestId) return;
+
+      renderScheduleDetails(user, day, result.submissions);
+    } catch (error) {
+      if (requestId !== scheduleDetailRequestId) return;
+      console.error('Unable to load async activity submissions for admin schedule:', error);
+      scheduleDialogContent.replaceChildren(
+        createDialogElement('p', 'schedule-detail-empty is-error', error.message || 'Unable to load submissions.')
+      );
+    }
   }
 
   function applyFiltersAndRender() {
@@ -434,7 +701,7 @@
       activeMonths.forEach(() => {
         for (let w = 1; w <= WEEKS_PER_MONTH; w++) {
           WEEKDAYS.forEach(day => {
-            tr.appendChild(createScheduleCell(schedulesByDay.get(day)));
+            tr.appendChild(createScheduleCell(schedulesByDay.get(day), item, day));
           });
         }
       });
@@ -551,6 +818,29 @@
   }
 
   searchInput.addEventListener('input', applyFiltersAndRender);
+  asyncTableBody.addEventListener('click', event => {
+    const cell = event.target.closest('td.schedule-cell');
+    if (!cell) return;
+    const user = loadedUsers.find(item => String(item.id) === cell.dataset.userId);
+    if (!user) return;
+    openScheduleDetails(user, cell.dataset.day);
+  });
+  asyncTableBody.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const cell = event.target.closest('td.schedule-cell');
+    if (!cell) return;
+    event.preventDefault();
+    const user = loadedUsers.find(item => String(item.id) === cell.dataset.userId);
+    if (!user) return;
+    openScheduleDetails(user, cell.dataset.day);
+  });
+  scheduleDialogClose.addEventListener('click', () => scheduleDialog.close());
+  scheduleDialog.addEventListener('click', event => {
+    if (event.target === scheduleDialog) scheduleDialog.close();
+  });
+  scheduleDialog.addEventListener('close', () => {
+    scheduleDetailRequestId += 1;
+  });
   deptSelect.addEventListener('change', event => {
     departmentVal = event.target.value || null;
     getUsersList('refresh');
