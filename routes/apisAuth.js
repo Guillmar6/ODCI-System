@@ -290,6 +290,53 @@ userTicketsRouter.post('/raiseTicket', handleTicketUpload, async function(req, r
     }
 });
 
+async function updateUserTicketStatus(req, res, currentStatus, nextStatus, conflictMessage) {
+    const ticketId = typeof req.params.id === 'string' ? req.params.id.trim() : '';
+    const userId = Number(req.user.id);
+    if (!ticketId || ticketId.length > 255) {
+        return res.status(404).json({ error: 'Ticket not found.' });
+    }
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+        return res.status(401).json({ error: 'Your user session is invalid. Please sign in again.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            UPDATE tickets
+            SET ticket_status = $3
+            WHERE id = $1
+              AND ticket_name = $2
+              AND ticket_status = $4
+            RETURNING id, ticket_status AS status
+        `, [ticketId, userId, nextStatus, currentStatus]);
+        if (result.rowCount) {
+            return res.status(200).json({ ticket: result.rows[0] });
+        }
+
+        const existing = await pool.query(`
+            SELECT ticket_status AS status
+            FROM tickets
+            WHERE id = $1
+              AND ticket_name = $2
+        `, [ticketId, userId]);
+        if (!existing.rowCount) {
+            return res.status(404).json({ error: 'Ticket not found.' });
+        }
+        return res.status(409).json({ error: conflictMessage });
+    } catch (err) {
+        console.error('Unable to update ticket submission status:', err);
+        return res.status(500).json({ error: 'Unable to update the ticket status.' });
+    }
+}
+
+userTicketsRouter.post('/myTickets/:id/withdraw', function(req, res) {
+    return updateUserTicketStatus(req, res, 'Pending', 'Withdrawn', 'Only pending tickets can be withdrawn.');
+});
+
+userTicketsRouter.post('/myTickets/:id/resubmit', function(req, res) {
+    return updateUserTicketStatus(req, res, 'Withdrawn', 'Pending', 'Only withdrawn tickets can be resubmitted.');
+});
+
 userTicketsRouter.get('/myAsyncSchedules', async function(req, res) {
     try {
         const result = await pool.query(`

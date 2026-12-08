@@ -14,6 +14,7 @@
         <button type="button" class="filter-btn active" data-filter="All">All tickets</button>
         <button type="button" class="filter-btn" data-filter="Resolved">Resolved</button>
         <button type="button" class="filter-btn" data-filter="Pending">Pending</button>
+        <button type="button" class="filter-btn" data-filter="Withdrawn">Withdrawn</button>
       </div>
     </div>
 
@@ -288,6 +289,11 @@
     color: var(--tk-amber);
   }
 
+  .status-pill.withdrawn {
+    background-color: #eef0ed;
+    color: var(--tk-muted);
+  }
+
   .review-btn {
     padding: 6px 16px;
     font-size: 0.82rem;
@@ -439,7 +445,7 @@
 
     function statusClass(status) {
       const normalizedStatus = String(status).toLowerCase();
-      return normalizedStatus === 'resolved' || normalizedStatus === 'pending'
+      return normalizedStatus === 'resolved' || normalizedStatus === 'pending' || normalizedStatus === 'withdrawn'
         ? normalizedStatus
         : '';
     }
@@ -577,19 +583,23 @@
         <p><strong>Submitted:</strong> ${escapeHtml(ticket.date || 'Not provided')}</p>
       `;
 
+      const isWithdrawn = String(ticket.status).toLowerCase() === 'withdrawn';
       const nextStatus = String(ticket.status).toLowerCase() === 'resolved' ? 'Pending' : 'Resolved';
       modalFooter.innerHTML = `
         <button type="button" class="btn-secondary" id="modalCancelBtn">Close</button>
-        <button type="button" class="btn-primary-green" id="modalToggleStatusBtn">Mark as ${nextStatus}</button>
+        ${isWithdrawn ? '' : `<button type="button" class="btn-primary-green" id="modalToggleStatusBtn">Mark as ${nextStatus}</button>`}
       `;
 
       document.getElementById('modalCancelBtn').addEventListener('click', closeModal);
-      document.getElementById('modalToggleStatusBtn').addEventListener('click', () => {
-        ticket.status = nextStatus;
-        closeModal();
-        renderStats();
-        renderTable();
-      });
+      const toggleStatusBtn = document.getElementById('modalToggleStatusBtn');
+      if (toggleStatusBtn) {
+        toggleStatusBtn.addEventListener('click', () => {
+          ticket.status = nextStatus;
+          closeModal();
+          renderStats();
+          renderTable();
+        });
+      }
 
       modal.classList.add('open');
       modal.setAttribute('aria-hidden', 'false');

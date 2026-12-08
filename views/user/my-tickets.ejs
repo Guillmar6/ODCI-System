@@ -95,9 +95,12 @@
           <button type="button" class="mt-filter-pill active" data-status="All">All</button>
           <button type="button" class="mt-filter-pill" data-status="Pending">Pending</button>
           <button type="button" class="mt-filter-pill" data-status="Resolved">Resolved</button>
+          <button type="button" class="mt-filter-pill" data-status="Withdrawn">Withdrawn</button>
         </div>
       </div>
     </div>
+
+    <p class="mt-submit-status" id="ticketActionStatus" role="status" aria-live="polite"></p>
 
     <div class="mt-table-wrap">
       <table class="mt-table">
@@ -583,6 +586,17 @@
     color: var(--mt-green);
   }
 
+  .mt-status-badge.withdrawn {
+    background-color: #eef0ed;
+    color: var(--mt-muted);
+  }
+
+  .mt-ticket-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
   .mt-review-btn {
     padding: 7px 18px;
     border-radius: 6px;
@@ -598,6 +612,15 @@
   .mt-review-btn:hover {
     background-color: var(--mt-green-soft);
     border-color: var(--mt-green-border);
+  }
+
+  .mt-review-btn:disabled {
+    cursor: wait;
+    opacity: 0.65;
+  }
+
+  #ticketActionStatus {
+    padding: 0 28px;
   }
 
   /* Modal */
@@ -762,6 +785,7 @@
 
     const tableBody = document.getElementById('myTicketsTableBody');
     const ticketCountBadge = document.getElementById('ticketCountBadge');
+    const ticketActionStatus = document.getElementById('ticketActionStatus');
     const searchInput = document.getElementById('ticketSearchInput');
     const statusFilterGroup = document.getElementById('statusFilterGroup');
 
@@ -901,6 +925,13 @@
       return valid;
     }
 
+    function getStatusClass(status) {
+      const normalizedStatus = String(status || '').toLowerCase();
+      if (normalizedStatus === 'resolved') return 'resolved';
+      if (normalizedStatus === 'withdrawn') return 'withdrawn';
+      return 'pending';
+    }
+
     function renderTable() {
       if (isLoadingTickets || ticketLoadError) {
         ticketCountBadge.textContent = '—';
@@ -941,7 +972,12 @@
       }
 
       tableBody.innerHTML = filtered.map(ticket => {
-        const statusCls = ticket.status.toLowerCase() === 'resolved' ? 'resolved' : 'pending';
+        const statusCls = getStatusClass(ticket.status);
+        const statusAction = ticket.status === 'Pending'
+          ? `<button type="button" class="mt-review-btn mt-ticket-status-btn" data-action="withdraw" data-ticket-id="${escapeAttr(ticket.id)}">Unsubmit</button>`
+          : ticket.status === 'Withdrawn'
+            ? `<button type="button" class="mt-review-btn mt-ticket-status-btn" data-action="resubmit" data-ticket-id="${escapeAttr(ticket.id)}">Resubmit</button>`
+            : '';
         return `
           <tr>
             <td class="mt-id-cell">${escapeHtml(ticket.id)}</td>
@@ -949,7 +985,10 @@
             <td>${escapeHtml(ticket.createdAt || 'Not provided')}</td>
             <td><span class="mt-status-badge ${statusCls}">${escapeHtml(ticket.status)}</span></td>
             <td>
-              <button type="button" class="mt-review-btn" data-ticket-id="${escapeAttr(ticket.id)}">Review</button>
+              <div class="mt-ticket-actions">
+                <button type="button" class="mt-review-btn" data-ticket-id="${escapeAttr(ticket.id)}">Review</button>
+                ${statusAction}
+              </div>
             </td>
           </tr>
         `;
@@ -989,12 +1028,50 @@
       }
     }
 
+    async function updateTicketSubmission(ticket, action, button) {
+      const isWithdrawal = action === 'withdraw';
+      if (isWithdrawal && !window.confirm('Unsubmit this pending ticket? You can resubmit it later.')) {
+        return;
+      }
+
+      button.disabled = true;
+      ticketActionStatus.textContent = isWithdrawal ? 'Unsubmitting ticket...' : 'Resubmitting ticket...';
+      ticketActionStatus.classList.remove('error', 'success');
+
+      try {
+        const response = await fetch(`/apiUser/myTickets/${encodeURIComponent(ticket.id)}/${action}`, {
+          method: 'POST'
+        });
+        let result;
+        try {
+          result = await response.json();
+        } catch (error) {
+          throw new Error('The server returned an invalid response.');
+        }
+        if (!response.ok) {
+          throw new Error(result.error || `Unable to update ticket (status ${response.status}).`);
+        }
+
+        await loadTickets();
+        ticketActionStatus.textContent = isWithdrawal
+          ? 'Ticket unsubmitted. You can resubmit it later.'
+          : 'Ticket resubmitted and returned to Pending.';
+        ticketActionStatus.classList.add('success');
+      } catch (error) {
+        console.error('Unable to update ticket submission:', error);
+        ticketActionStatus.textContent = error.message || 'Unable to update the ticket. Please try again.';
+        ticketActionStatus.classList.add('error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
     function openTicketModal(ticketId) {
       const ticket = tickets.find(t => t.id === ticketId);
       if (!ticket) return;
 
       selectedTicketId = ticket.id;
-      const statusCls = ticket.status.toLowerCase() === 'resolved' ? 'resolved' : 'pending';
+      const statusCls = getStatusClass(ticket.status);
       const attachmentMarkup = isValidHttpLink(ticket.proofName)
         ? `<a href="${escapeAttr(ticket.proofName)}" target="_blank" rel="noopener noreferrer">${escapeHtml(ticket.proofName)}</a>`
         : escapeHtml(ticket.proofName || 'None attached');
@@ -1209,6 +1286,13 @@
     });
 
     tableBody.addEventListener('click', (e) => {
+      const actionBtn = e.target.closest('.mt-ticket-status-btn');
+      if (actionBtn) {
+        const ticket = tickets.find(item => item.id === actionBtn.dataset.ticketId);
+        if (ticket) updateTicketSubmission(ticket, actionBtn.dataset.action, actionBtn);
+        return;
+      }
+
       const btn = e.target.closest('.mt-review-btn');
       if (!btn) return;
       openTicketModal(btn.dataset.ticketId);
