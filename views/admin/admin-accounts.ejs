@@ -1,0 +1,611 @@
+<main id="admin-accounts-page">
+  <div class="admin-accounts-header">
+    <div>
+      <h1>Admin Accounts</h1>
+      <p>Manage admin and superAdmin accounts.</p>
+    </div>
+    <div class="admin-accounts-actions">
+      <button type="button" id="adminAccountsRefresh">Refresh</button>
+      <button type="button" id="adminAccountsAdd">Add admin</button>
+    </div>
+  </div>
+
+  <section class="admin-accounts-card" aria-label="Admin accounts">
+    <div class="admin-accounts-toolbar">
+      <label>
+        <span class="sr-only">Search admin accounts</span>
+        <input id="adminAccountsSearch" type="search" placeholder="Search name, email, or role">
+      </label>
+      <span id="adminAccountsCount">Loading admin accounts...</span>
+    </div>
+    <div class="admin-accounts-table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Admin name</th>
+            <th>Email address</th>
+            <th>Role</th>
+            <th>Actions</th>
+          </tr>
+        </thead>
+        <tbody id="adminAccountsBody"></tbody>
+      </table>
+    </div>
+    <p id="adminAccountsStatus" role="status" aria-live="polite"></p>
+    <footer>
+      <button type="button" id="adminAccountsLoadMore">Load more admins</button>
+    </footer>
+  </section>
+</main>
+
+<dialog id="adminAccountDialog" aria-labelledby="adminAccountDialogTitle">
+  <form id="adminAccountForm">
+    <input id="adminAccountId" type="hidden">
+    <header>
+      <h2 id="adminAccountDialogTitle">Add admin account</h2>
+      <button type="button" id="adminAccountClose" aria-label="Close dialog">&times;</button>
+    </header>
+    <div class="admin-account-fields">
+      <label for="adminAccountName">Admin name</label>
+      <input id="adminAccountName" name="adminName" type="text" maxlength="255" required>
+
+      <label for="adminAccountEmail">Email address</label>
+      <input id="adminAccountEmail" name="email" type="email" maxlength="255" required>
+
+      <label for="adminAccountRole">Role</label>
+      <select id="adminAccountRole" name="role" required>
+        <option value="admin">Admin</option>
+        <option value="superAdmin">Super admin</option>
+      </select>
+
+      <label for="adminAccountPassword">Password</label>
+      <input id="adminAccountPassword" name="password" type="password" minlength="8" autocomplete="new-password">
+      <small id="adminAccountPasswordHelp">At least 8 characters. New passwords are hashed before storage.</small>
+      <p id="adminAccountFormStatus" role="alert" aria-live="polite"></p>
+    </div>
+    <footer>
+      <button type="button" id="adminAccountCancel">Cancel</button>
+      <button type="submit" id="adminAccountSave">Save account</button>
+    </footer>
+  </form>
+</dialog>
+
+<style>
+  #admin-accounts-page,
+  #adminAccountDialog {
+    --admin-account-border: #e2e8f0;
+    --admin-account-muted: #64748b;
+    box-sizing: border-box;
+    height: fit-content;
+    padding: 32px clamp(18px, 4vw, 56px);
+    background: #f8fafc;
+    color: #17231d;
+    font-family: system-ui, -apple-system, 'Inter', sans-serif;
+  }
+
+  #admin-accounts-page *,
+  #admin-accounts-page *::before,
+  #admin-accounts-page *::after,
+  #adminAccountDialog *,
+  #adminAccountDialog *::before,
+  #adminAccountDialog *::after {
+    box-sizing: border-box;
+    font-family: inherit;
+  }
+
+  .admin-accounts-header,
+  .admin-accounts-actions,
+  .admin-accounts-toolbar,
+  #adminAccountDialog header,
+  #adminAccountDialog footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .admin-accounts-header {
+    margin-bottom: 24px;
+  }
+
+  .admin-accounts-header h1 {
+    margin: 0;
+    font-size: clamp(1.6rem, 3vw, 2rem);
+  }
+
+  .admin-accounts-header p {
+    margin: 6px 0 0;
+    color: var(--admin-account-muted);
+  }
+
+  .admin-accounts-actions button,
+  .admin-accounts-card footer button,
+  .admin-account-actions button,
+  #adminAccountDialog button {
+    min-height: 38px;
+    padding: 0 13px;
+    border: 1px solid var(--admin-account-border);
+    border-radius: 7px;
+    background: #fff;
+    color: #334155;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  #adminAccountsAdd,
+  #adminAccountSave {
+    border-color: #183f30;
+    background: #183f30;
+    color: #fff;
+  }
+
+  #adminAccountsAdd:hover,
+  #adminAccountSave:hover {
+    background: #112d22;
+  }
+
+  .admin-accounts-card {
+    overflow: hidden;
+    border: 1px solid var(--admin-account-border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 5px 18px rgb(15 23 42 / 5%);
+  }
+
+  .admin-accounts-toolbar {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--admin-account-border);
+  }
+
+  .admin-accounts-toolbar label {
+    width: min(100%, 420px);
+  }
+
+  .admin-accounts-toolbar input,
+  .admin-account-fields input,
+  .admin-account-fields select {
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 11px;
+    border: 1px solid #cbd5e1;
+    border-radius: 7px;
+    color: #17231d;
+    font: inherit;
+    font-size: 0.88rem;
+  }
+
+  #adminAccountsCount {
+    flex: 0 0 auto;
+    color: var(--admin-account-muted);
+    font-size: 0.84rem;
+  }
+
+  .admin-accounts-table-wrap {
+    overflow-x: auto;
+  }
+
+  .admin-accounts-table-wrap table {
+    width: 100%;
+    min-width: 650px;
+    border-collapse: collapse;
+    text-align: left;
+  }
+
+  .admin-accounts-table-wrap th,
+  .admin-accounts-table-wrap td {
+    padding: 13px 18px;
+    border-bottom: 1px solid #edf1f5;
+    font-size: 0.88rem;
+    text-align: left;
+  }
+
+  .admin-accounts-table-wrap th {
+    background: #f8fafc;
+    color: var(--admin-account-muted);
+    font-size: 0.74rem;
+    text-transform: uppercase;
+  }
+
+  .admin-account-role {
+    display: inline-flex;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: #e7f5ee;
+    color: #18794e;
+    font-size: 0.76rem;
+    font-weight: 650;
+  }
+
+  .admin-account-actions {
+    justify-content: flex-end;
+  }
+
+  .admin-account-actions .remove {
+    border-color: #f3c6c2;
+    color: #b42318;
+  }
+
+  #adminAccountsStatus,
+  #adminAccountFormStatus {
+    min-height: 20px;
+    margin: 0;
+    padding: 10px 20px 0;
+    color: var(--admin-account-muted);
+    font-size: 0.84rem;
+  }
+
+  #adminAccountsStatus.is-error,
+  #adminAccountFormStatus.is-error {
+    color: #b42318;
+  }
+
+  .admin-accounts-card footer {
+    justify-content: center;
+    padding: 16px 20px 20px;
+  }
+
+  .admin-accounts-card button:disabled,
+  .admin-accounts-actions button:disabled,
+  .admin-account-actions button:disabled,
+  #adminAccountDialog button:disabled {
+    cursor: wait;
+    opacity: 0.6;
+  }
+
+  #adminAccountDialog {
+    width: min(520px, calc(100vw - 32px));
+    max-width: none;
+    padding: 0;
+    border: 1px solid var(--admin-account-border);
+    border-radius: 12px;
+    background: #fff;
+    color: #17231d;
+    box-shadow: 0 20px 60px rgb(15 23 42 / 25%);
+  }
+
+  #adminAccountsLoadMore {
+    cursor: default;
+  }
+
+  #adminAccountDialog::backdrop {
+    background: rgb(15 23 42 / 48%);
+  }
+
+  #adminAccountDialog header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--admin-account-border);
+  }
+
+  #adminAccountDialog h2 {
+    margin: 0;
+    font-size: 1.1rem;
+  }
+
+  #adminAccountDialog header button {
+    min-width: 38px;
+    font-size: 1.2rem;
+  }
+
+  .admin-account-fields {
+    display: grid;
+    gap: 8px;
+    padding: 18px 20px;
+  }
+
+  .admin-account-fields label {
+    margin-top: 6px;
+    font-size: 0.84rem;
+    font-weight: 600;
+  }
+
+  .admin-account-fields small {
+    color: var(--admin-account-muted);
+    font-size: 0.78rem;
+  }
+
+  #adminAccountFormStatus {
+    padding: 0;
+  }
+
+  #adminAccountDialog footer {
+    justify-content: flex-end;
+    padding: 14px 20px;
+    border-top: 1px solid var(--admin-account-border);
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (max-width: 650px) {
+    .admin-accounts-header,
+    .admin-accounts-toolbar {
+      align-items: stretch;
+      flex-direction: column;
+    }
+
+    .admin-accounts-actions {
+      width: 100%;
+    }
+
+    .admin-accounts-actions button {
+      flex: 1;
+    }
+  }
+</style>
+
+<script>
+  (function () {
+    const PAGE_SIZE = 20;
+    const listBody = document.getElementById('adminAccountsBody');
+    const countLabel = document.getElementById('adminAccountsCount');
+    const status = document.getElementById('adminAccountsStatus');
+    const searchInput = document.getElementById('adminAccountsSearch');
+    const refreshButton = document.getElementById('adminAccountsRefresh');
+    const addButton = document.getElementById('adminAccountsAdd');
+    const loadMoreButton = document.getElementById('adminAccountsLoadMore');
+    const dialog = document.getElementById('adminAccountDialog');
+    const form = document.getElementById('adminAccountForm');
+    const dialogTitle = document.getElementById('adminAccountDialogTitle');
+    const idInput = document.getElementById('adminAccountId');
+    const nameInput = document.getElementById('adminAccountName');
+    const emailInput = document.getElementById('adminAccountEmail');
+    const roleInput = document.getElementById('adminAccountRole');
+    const passwordInput = document.getElementById('adminAccountPassword');
+    const passwordHelp = document.getElementById('adminAccountPasswordHelp');
+    const formStatus = document.getElementById('adminAccountFormStatus');
+    const saveButton = document.getElementById('adminAccountSave');
+
+    let admins = [];
+    let offset = 0;
+    let hasMore = true;
+    let isLoading = false;
+    let currentAdminId = null;
+    let editingAdminId = null;
+
+    function setStatus(message, isError) {
+      status.textContent = message;
+      status.classList.toggle('is-error', Boolean(isError));
+    }
+
+    async function readJsonResponse(response) {
+      try {
+        return await response.json();
+      } catch (error) {
+        throw new Error('The server returned an invalid response.');
+      }
+    }
+
+    function updateButtons() {
+      refreshButton.disabled = isLoading;
+      loadMoreButton.disabled = isLoading || !hasMore;
+    }
+
+    function renderAdmins() {
+      const query = searchInput.value.trim().toLowerCase();
+      const filtered = admins.filter(admin => [
+        admin.adminName,
+        admin.email,
+        admin.role
+      ].some(value => String(value || '').toLowerCase().includes(query)));
+
+      countLabel.textContent = `${filtered.length} shown · ${admins.length} loaded`;
+      listBody.replaceChildren();
+      if (!filtered.length) {
+        const row = document.createElement('tr');
+        const cell = document.createElement('td');
+        cell.colSpan = 4;
+        cell.textContent = admins.length ? 'No admin accounts match your search.' : 'No admin accounts found.';
+        row.appendChild(cell);
+        listBody.appendChild(row);
+        return;
+      }
+
+      filtered.forEach(admin => {
+        const row = document.createElement('tr');
+        const name = document.createElement('td');
+        name.textContent = admin.adminName;
+        row.appendChild(name);
+
+        const email = document.createElement('td');
+        email.textContent = admin.email;
+        row.appendChild(email);
+
+        const roleCell = document.createElement('td');
+        const roleBadge = document.createElement('span');
+        roleBadge.className = 'admin-account-role';
+        roleBadge.textContent = admin.role === 'superAdmin' ? 'Super admin' : 'Admin';
+        roleCell.appendChild(roleBadge);
+        row.appendChild(roleCell);
+
+        const actionsCell = document.createElement('td');
+        const actions = document.createElement('div');
+        actions.className = 'admin-account-actions';
+        const edit = document.createElement('button');
+        edit.type = 'button';
+        edit.textContent = 'Edit';
+        edit.addEventListener('click', () => openDialog(admin));
+        actions.appendChild(edit);
+
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'remove';
+        remove.textContent = 'Remove';
+        remove.disabled = admin.id === currentAdminId;
+        if (remove.disabled) remove.title = 'You cannot remove your own account.';
+        remove.addEventListener('click', () => removeAdmin(admin, remove));
+        actions.appendChild(remove);
+        actionsCell.appendChild(actions);
+        row.appendChild(actionsCell);
+        listBody.appendChild(row);
+      });
+    }
+
+    async function loadAdmins(mode) {
+      const isRefresh = mode === 'refresh';
+      if (isLoading || (!isRefresh && !hasMore)) return false;
+      if (isRefresh) {
+        offset = 0;
+        admins = [];
+        hasMore = true;
+        renderAdmins();
+      }
+
+      const requestedOffset = isRefresh ? 0 : offset;
+      isLoading = true;
+      updateButtons();
+      setStatus('Loading admin accounts...', false);
+
+      try {
+        const response = await fetch('/apiAuth/getAdminAccounts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ offset: requestedOffset })
+        });
+        const result = await readJsonResponse(response);
+        if (!response.ok) {
+          throw new Error(result.error || `Unable to load admin accounts (status ${response.status}).`);
+        }
+        if (
+          !result ||
+          !Array.isArray(result.admins) ||
+          typeof result.hasMore !== 'boolean' ||
+          !Number.isSafeInteger(result.currentAdminId)
+        ) {
+          throw new Error('The admin accounts response is invalid.');
+        }
+        if (result.admins.length > PAGE_SIZE) {
+          throw new Error('The admin accounts response exceeded the page size.');
+        }
+
+        admins = isRefresh ? result.admins : admins.concat(result.admins);
+        offset = requestedOffset + result.admins.length;
+        hasMore = result.hasMore;
+        currentAdminId = result.currentAdminId;
+        renderAdmins();
+        setStatus(`Loaded ${admins.length} admin ${admins.length === 1 ? 'account' : 'accounts'}.`, false);
+        return true;
+      } catch (error) {
+        console.error('Unable to load admin accounts:', error);
+        if (isRefresh) hasMore = false;
+        setStatus(error.message || 'Unable to load admin accounts.', true);
+        return false;
+      } finally {
+        isLoading = false;
+        updateButtons();
+      }
+    }
+
+    function openDialog(admin) {
+      form.reset();
+      editingAdminId = admin ? admin.id : null;
+      dialogTitle.textContent = admin ? 'Edit admin account' : 'Add admin account';
+      saveButton.textContent = admin ? 'Save changes' : 'Create account';
+      idInput.value = admin ? String(admin.id) : '';
+      nameInput.value = admin ? admin.adminName : '';
+      emailInput.value = admin ? admin.email : '';
+      roleInput.value = admin ? admin.role : 'admin';
+      roleInput.disabled = Boolean(admin && admin.id === currentAdminId);
+      passwordInput.value = '';
+      passwordInput.required = !admin;
+      passwordHelp.textContent = admin
+        ? 'Leave blank to keep the current password. New passwords must be at least 8 characters.'
+        : 'At least 8 characters. New passwords are hashed before storage.';
+      formStatus.textContent = '';
+      formStatus.classList.remove('is-error');
+      dialog.showModal();
+      nameInput.focus();
+    }
+
+    function closeDialog() {
+      if (dialog.open) dialog.close();
+      editingAdminId = null;
+      roleInput.disabled = false;
+    }
+
+    async function removeAdmin(admin, button) {
+      if (!window.confirm(`Remove the admin account for ${admin.adminName}?`)) return;
+      button.disabled = true;
+      try {
+        const response = await fetch('/apiAuth/removeAdminAccount', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ id: admin.id })
+        });
+        const result = await readJsonResponse(response);
+        if (!response.ok) {
+          throw new Error(result.error || `Unable to remove admin (status ${response.status}).`);
+        }
+        const refreshed = await loadAdmins('refresh');
+        if (refreshed) setStatus('Admin account removed.', false);
+      } catch (error) {
+        console.error('Unable to remove admin account:', error);
+        setStatus(error.message || 'Unable to remove admin account.', true);
+      } finally {
+        button.disabled = false;
+      }
+    }
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (!form.reportValidity()) return;
+
+      const isEditing = editingAdminId !== null;
+      const payload = {
+        adminName: nameInput.value.trim(),
+        email: emailInput.value.trim(),
+        password: passwordInput.value,
+        role: roleInput.value
+      };
+      if (isEditing) payload.id = editingAdminId;
+
+      saveButton.disabled = true;
+      formStatus.textContent = '';
+      formStatus.classList.remove('is-error');
+      try {
+        const response = await fetch(isEditing ? '/apiAuth/updateAdminAccount' : '/apiAuth/createAdminAccount', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const result = await readJsonResponse(response);
+        if (!response.ok) {
+          throw new Error(result.error || `Unable to save admin account (status ${response.status}).`);
+        }
+
+        closeDialog();
+        const refreshed = await loadAdmins('refresh');
+        if (refreshed) setStatus(isEditing ? 'Admin account updated.' : 'Admin account created.', false);
+      } catch (error) {
+        console.error('Unable to save admin account:', error);
+        formStatus.textContent = error.message || 'Unable to save admin account.';
+        formStatus.classList.add('is-error');
+      } finally {
+        saveButton.disabled = false;
+      }
+    });
+
+    addButton.addEventListener('click', () => openDialog(null));
+    refreshButton.addEventListener('click', () => loadAdmins('refresh'));
+    loadMoreButton.addEventListener('click', () => loadAdmins('load'));
+    searchInput.addEventListener('input', renderAdmins);
+    document.getElementById('adminAccountClose').addEventListener('click', closeDialog);
+    document.getElementById('adminAccountCancel').addEventListener('click', closeDialog);
+    dialog.addEventListener('click', event => {
+      if (event.target === dialog) closeDialog();
+    });
+
+    updateButtons();
+    loadAdmins('refresh');
+  })();
+</script>

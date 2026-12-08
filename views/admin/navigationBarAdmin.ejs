@@ -4,6 +4,9 @@
     <span><a id="activity-logs" href="?view=activity-logs">Activity Logs</a></span>
     <span><a id="tickets" href="?view=tickets">Tickets</a></span>
     <span><a id="account-management" href="?view=account-management">Account Management</a></span>
+    <% if (role === 'superAdmin') { %>
+        <span><a id="admin-accounts" href="?view=admin-accounts">Admin Accounts</a></span>
+    <% } %>
     <span><a id="async-schedules" href="?view=async-schedules">Async Schedules</a></span>
 </div>
 <style>

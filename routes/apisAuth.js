@@ -670,6 +670,214 @@ router.post('/sendEmailMessage', authorizedRole('superAdmin'), async function(re
     }
 });
 
+const ADMIN_ACCOUNT_PAGE_SIZE = 20;
+
+router.post('/getAdminAccounts', authorizedRole('superAdmin'), async function(req, res) {
+    const body = req.body || {};
+    const offset = body.offset === undefined || body.offset === null ? 0 : Number(body.offset);
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+        return res.status(400).json({ error: 'The admin account page offset is invalid.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            SELECT id,
+                   admin_name AS "adminName",
+                   admin_email AS email,
+                   role
+            FROM admins
+            ORDER BY admin_name ASC, id ASC
+            LIMIT $1 OFFSET $2
+        `, [ADMIN_ACCOUNT_PAGE_SIZE + 1, offset]);
+        res.status(200).json({
+            admins: result.rows.slice(0, ADMIN_ACCOUNT_PAGE_SIZE),
+            hasMore: result.rows.length > ADMIN_ACCOUNT_PAGE_SIZE,
+            currentAdminId: Number(req.user.id)
+        });
+    } catch (err) {
+        console.error('Unable to fetch admin accounts:', err);
+        res.status(500).json({ error: 'Unable to load admin accounts.' });
+    }
+});
+
+router.post('/createAdminAccount', authorizedRole('superAdmin'), async function(req, res) {
+    const body = req.body || {};
+    const adminName = typeof body.adminName === 'string' ? body.adminName.trim() : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = body.password;
+    const role = body.role;
+
+    if (!adminName || adminName.length > 255) {
+        return res.status(400).json({ error: 'Enter an admin name of 1 to 255 characters.' });
+    }
+    if (email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: 'Enter a valid admin email address up to 255 characters.' });
+    }
+    if (typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) {
+        return res.status(400).json({ error: 'The password must be at least 8 characters and no more than 72 bytes.' });
+    }
+    if (!['admin', 'superAdmin'].includes(role)) {
+        return res.status(400).json({ error: 'Select a valid admin role.' });
+    }
+
+    try {
+        const passwordHash = await bcrypt.hash(password, 10);
+        const result = await pool.query(`
+            INSERT INTO admins(admin_name, admin_email, admin_password, role)
+            VALUES($1, $2, $3, $4)
+            RETURNING id,
+                      admin_name AS "adminName",
+                      admin_email AS email,
+                      role
+        `, [adminName, email, passwordHash, role]);
+        res.status(201).json({ admin: result.rows[0] });
+    } catch (err) {
+        if (err.code === '23505') {
+            return res.status(409).json({ error: 'An admin account with that email already exists.' });
+        }
+        console.error('Unable to create admin account:', err);
+        res.status(500).json({ error: 'Unable to create the admin account.' });
+    }
+});
+
+router.post('/updateAdminAccount', authorizedRole('superAdmin'), async function(req, res) {
+    const body = req.body || {};
+    const adminId = Number(body.id);
+    const adminName = typeof body.adminName === 'string' ? body.adminName.trim() : '';
+    const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+    const password = body.password === undefined || body.password === null ? '' : body.password;
+    const role = body.role;
+
+    if (!Number.isSafeInteger(adminId) || adminId <= 0) {
+        return res.status(400).json({ error: 'The admin account identifier is invalid.' });
+    }
+    if (!adminName || adminName.length > 255) {
+        return res.status(400).json({ error: 'Enter an admin name of 1 to 255 characters.' });
+    }
+    if (email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: 'Enter a valid admin email address up to 255 characters.' });
+    }
+    if (typeof password !== 'string' || (password && (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72))) {
+        return res.status(400).json({ error: 'A new password must be at least 8 characters and no more than 72 bytes.' });
+    }
+    if (!['admin', 'superAdmin'].includes(role)) {
+        return res.status(400).json({ error: 'Select a valid admin role.' });
+    }
+
+    let client;
+    try {
+        const passwordHash = password ? await bcrypt.hash(password, 10) : null;
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const superAdmins = await client.query(`
+            SELECT id
+            FROM admins
+            WHERE role = 'superAdmin'
+            ORDER BY id
+            FOR UPDATE
+        `);
+        const existing = await client.query('SELECT id, role FROM admins WHERE id = $1 FOR UPDATE', [adminId]);
+        if (!existing.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ error: 'The admin account no longer exists.' });
+        }
+        if (adminId === Number(req.user.id) && role !== 'superAdmin') {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ error: 'You cannot remove your own superAdmin role.' });
+        }
+        if (existing.rows[0].role === 'superAdmin' && role !== 'superAdmin' && superAdmins.rowCount <= 1) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ error: 'At least one superAdmin account must remain.' });
+        }
+
+        const query = passwordHash
+            ? `
+                UPDATE admins
+                SET admin_name = $2,
+                    admin_email = $3,
+                    role = $4,
+                    admin_password = $5
+                WHERE id = $1
+            `
+            : `
+                UPDATE admins
+                SET admin_name = $2,
+                    admin_email = $3,
+                    role = $4
+                WHERE id = $1
+            `;
+        const values = passwordHash
+            ? [adminId, adminName, email, role, passwordHash]
+            : [adminId, adminName, email, role];
+        await client.query(query, values);
+        await client.query('COMMIT');
+        res.status(200).json({ message: 'Admin account updated.' });
+    } catch (err) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Unable to roll back admin account update:', rollbackError);
+            }
+        }
+        if (err.code === '23505') {
+            return res.status(409).json({ error: 'An admin account with that email already exists.' });
+        }
+        console.error('Unable to update admin account:', err);
+        res.status(500).json({ error: 'Unable to update the admin account.' });
+    } finally {
+        if (client) client.release();
+    }
+});
+
+router.post('/removeAdminAccount', authorizedRole('superAdmin'), async function(req, res) {
+    const adminId = Number(req.body && req.body.id);
+    if (!Number.isSafeInteger(adminId) || adminId <= 0) {
+        return res.status(400).json({ error: 'The admin account identifier is invalid.' });
+    }
+    if (adminId === Number(req.user.id)) {
+        return res.status(409).json({ error: 'You cannot remove your own admin account.' });
+    }
+
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const superAdmins = await client.query(`
+            SELECT id
+            FROM admins
+            WHERE role = 'superAdmin'
+            ORDER BY id
+            FOR UPDATE
+        `);
+        const existing = await client.query('SELECT id, role FROM admins WHERE id = $1 FOR UPDATE', [adminId]);
+        if (!existing.rowCount) {
+            await client.query('ROLLBACK');
+            return res.status(404).json({ error: 'The admin account no longer exists.' });
+        }
+        if (existing.rows[0].role === 'superAdmin' && superAdmins.rowCount <= 1) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ error: 'At least one superAdmin account must remain.' });
+        }
+
+        await client.query('DELETE FROM admins WHERE id = $1', [adminId]);
+        await client.query('COMMIT');
+        res.status(200).json({ message: 'Admin account removed.' });
+    } catch (err) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Unable to roll back admin account removal:', rollbackError);
+            }
+        }
+        console.error('Unable to remove admin account:', err);
+        res.status(500).json({ error: 'Unable to remove the admin account.' });
+    } finally {
+        if (client) client.release();
+    }
+});
+
 // Add user account
 router.post('/addNewAccount', async function(req, res, next) {
     const {

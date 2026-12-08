@@ -47,15 +47,25 @@ router.post('/login', async function(req, res, next) {
 
 // login api for ADMINS
 router.post('/admin/login', async function(req, res, next) {
-    const values = req.body;
+    const values = req.body || {};
+    const loginValue = typeof values.username_email === 'string' ? values.username_email.trim() : '';
+    const password = typeof values.password === 'string' ? values.password : '';
+    if (!loginValue || !password) {
+        return res.redirect('/admin/login?message=Incorrect+username/email+or+password.');
+    }
+
     try {
         const result = await pool.query(`
-            SELECT * FROM admins WHERE admin_name='${values.username_email}'
-        `);
+            SELECT *
+            FROM admins
+            WHERE admin_name = $1 OR LOWER(admin_email) = LOWER($1)
+            ORDER BY CASE WHEN LOWER(admin_email) = LOWER($1) THEN 0 ELSE 1 END
+            LIMIT 1
+        `, [loginValue]);
         if(!result.rows[0]) return res.redirect(`/admin/login?message=Incorrect+username/email+or+password.`);
         
-        const isPasswordValidNoHash = values.password == result.rows[0].admin_password;
-        const isPasswordValidHash = await bcrypt.compare(values.password, result.rows[0].admin_password);
+        const isPasswordValidNoHash = password === result.rows[0].admin_password;
+        const isPasswordValidHash = await bcrypt.compare(password, result.rows[0].admin_password);
 
         if(!isPasswordValidNoHash && !isPasswordValidHash) return res.redirect(`/admin/login?message=Incorrect+username/email+or+password.`);
 
