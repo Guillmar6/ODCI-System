@@ -1,12 +1,12 @@
 <div class="account-edit-modal" id="editAccountBackContainer" aria-hidden="true">
   <section class="account-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="editAccountTitle">
-    <header class="account-edit-header">
+    <div class="account-edit-header">
       <div>
         <h2 id="editAccountTitle">Edit account</h2>
         <p>Update account details and access role.</p>
       </div>
       <button type="button" class="account-edit-close" id="editAccountCloseBtn" aria-label="Close dialog">&times;</button>
-    </header>
+    </div>
 
     <form id="editAccountForm">
       <input type="hidden" id="editAccountId" name="id">
@@ -51,10 +51,10 @@
 
       <p class="account-edit-feedback" id="editAccountFeedback" role="status" aria-live="polite"></p>
 
-      <footer class="account-edit-actions">
+      <div class="account-edit-actions">
         <button type="button" class="account-edit-cancel" id="editAccountCancelBtn">Cancel</button>
         <button type="submit" class="account-edit-save" id="editAccountSaveBtn">Save changes</button>
-      </footer>
+      </div>
     </form>
   </section>
 </div>
