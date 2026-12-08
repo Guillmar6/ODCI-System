@@ -1,272 +1,618 @@
-<div id="accountManagementContainer">
-    <div id="accountManagementChild">
-        <div id="mainContainer">
-            <div id="accountManagementTitleContainer">
-                <span>Account Management</span>
-                <span>Manage university accounts and access roles.</span>
-            </div>
-            <div id="addNewBtnContainer">
-                <button id="refreshBtn" onclick="getUsersList(null, null, 'refresh');"><img src="/images/refresh.png" alt="Refresh"></button>
-                <a id="addNewAccountBtn" href="#addAccount">+ Add new account</a>
-            </div>
-        </div>
-        <div id="accountListContainer">
-            <table>
-                <thead>
-                    <tr>
-                        <th>FACULTY NAME</th>
-                        <th>EMAIL ADDRESS</th>
-                        <th>PASSWORD</th>
-                        <th>DEPARTMENT</th>
-                        <th>ROLE</th>
-                        <th>JOINED DATE</th>
-                        <th>ACTION</th>
-                    </tr>
-                </thead>
-                <tbody id="accountListBody">
-                </tbody>
-            </table>
-            <div id="accountListFoot">
-                <button id="loadMoreBtn" onclick="getUsersList(null, null, 'load')">Load more</button>
-            </div>
-        </div>
+<main class="account-management" id="accountManagementContainer">
+  <header id="mainContainer" class="account-page-header">
+    <div>
+      <h1>Account Management</h1>
+      <p>Manage faculty accounts, departments, and access roles.</p>
     </div>
-</div>
+    <div class="account-header-actions">
+      <button type="button" class="account-refresh-btn" id="refreshBtn" aria-label="Refresh accounts">
+        <img src="/images/refresh.png" alt="">
+        <span>Refresh</span>
+      </button>
+      <a class="account-add-btn" id="addNewAccountBtn" href="#addAccount">+ Add account</a>
+    </div>
+  </header>
+
+  <section class="account-card" aria-label="Accounts">
+    <div class="account-toolbar">
+      <label class="account-search">
+        <span class="sr-only">Search accounts</span>
+        <input id="accountSearchInput" type="search" placeholder="Search name, email, department, or role">
+      </label>
+      <span class="account-count" id="accountCount">Loading accounts...</span>
+    </div>
+
+    <div class="account-table-wrap">
+      <table class="account-table">
+        <thead>
+          <tr>
+            <th>Faculty name</th>
+            <th>Email address</th>
+            <th>Department</th>
+            <th>Role</th>
+            <th>Joined date</th>
+            <th><span class="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody id="accountListBody"></tbody>
+      </table>
+    </div>
+
+    <p class="account-status" id="accountStatus" role="status" aria-live="polite"></p>
+    <footer class="account-list-footer">
+      <button type="button" id="loadMoreBtn">Load more accounts</button>
+    </footer>
+  </section>
+</main>
 <style>
-    #accountManagementContainer {
-        width: 100%;
-        height: fit-content;
-        padding: 80px;
-        overflow-x: auto;
-        scrollbar-width: thin;
-        scrollbar-color: #8f8f8f #FFFFFF;
-    }
-    #accountManagementChild {
-        min-width: 1000px;
-    }
+  .account-management {
+    --account-border: #e2e8f0;
+    --account-muted: #64748b;
+    box-sizing: border-box;
+    min-height: 100%;
+    padding: 32px clamp(18px, 4vw, 56px);
+    background: #f8fafc;
+    color: #17231d;
+    font-family: system-ui, -apple-system, 'Inter', sans-serif;
+  }
+
+  .account-management *,
+  .account-management *::before,
+  .account-management *::after {
+    box-sizing: border-box;
+  }
+
+  .account-page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 24px;
+  }
+
+  #mainContainer {
+    display: flex;
+    flex-direction: row;
+  }
+
+  .account-page-header h1 {
+    margin: 0;
+    color: #17231d;
+    font-size: clamp(1.6rem, 3vw, 2rem);
+    letter-spacing: -0.025em;
+  }
+
+  .account-page-header p {
+    margin: 7px 0 0;
+    color: var(--account-muted);
+    font-size: 0.94rem;
+  }
+
+  .account-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .account-refresh-btn,
+  .account-add-btn {
+    display: inline-flex;
+    min-height: 42px;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 0 14px;
+    border: 1px solid var(--account-border);
+    border-radius: 8px;
+    background: #fff;
+    color: #334155;
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+
+  .account-refresh-btn:hover {
+    background: #f1f5f9;
+  }
+
+  .account-refresh-btn img {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+  }
+
+  .account-add-btn {
+    border-color: #183f30;
+    background: #183f30;
+    color: #fff;
+  }
+
+  .account-add-btn:hover {
+    background: #112d22;
+  }
+
+  .account-card {
+    overflow: hidden;
+    border: 1px solid var(--account-border);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 5px 18px rgb(15 23 42 / 5%);
+  }
+
+  .account-toolbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--account-border);
+  }
+
+  .account-search {
+    width: min(100%, 420px);
+  }
+
+  .account-search input {
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    color: #17231d;
+    font: inherit;
+    font-size: 0.9rem;
+  }
+
+  .account-search input:focus {
+    outline: 3px solid rgb(24 121 78 / 16%);
+    border-color: #18794e;
+  }
+
+  .account-count {
+    flex: 0 0 auto;
+    color: var(--account-muted);
+    font-size: 0.84rem;
+  }
+
+  .account-table-wrap {
+    overflow-x: auto;
+  }
+
+  .account-table {
+    width: 100%;
+    min-width: 760px;
+    border-collapse: collapse;
+    text-align: left;
+  }
+
+  .account-table th,
+  .account-table td {
+    padding: 14px 18px;
+    border-bottom: 1px solid #edf1f5;
+    color: #334155;
+    font-size: 0.88rem;
+    vertical-align: middle;
+  }
+
+  .account-table th {
+    background: #f8fafc;
+    color: #64748b;
+    font-size: 0.74rem;
+    font-weight: 700;
+    letter-spacing: 0.045em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .account-table tbody tr:hover {
+    background: #fbfdfc;
+  }
+
+  .account-empty {
+    height: 88px;
+    color: var(--account-muted) !important;
+    text-align: center;
+  }
+
+  .account-name {
+    color: #17231d !important;
+    font-weight: 650;
+  }
+
+  .account-role {
+    display: inline-flex;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: #e7f5ee;
+    color: #18794e;
+    font-size: 0.76rem;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+
+  .account-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    white-space: nowrap;
+  }
+
+  .account-action-btn {
+    min-height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--account-border);
+    border-radius: 7px;
+    background: #fff;
+    color: #334155;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .account-action-btn:hover {
+    background: #f8fafc;
+  }
+
+  .account-action-edit {
+    border-color: #b7d9c7;
+    color: #18794e;
+  }
+
+  .account-action-remove {
+    border-color: #f3c6c2;
+    color: #b42318;
+  }
+
+  .account-status {
+    min-height: 20px;
+    margin: 0;
+    padding: 12px 20px 0;
+    color: var(--account-muted);
+    font-size: 0.84rem;
+  }
+
+  .account-status.is-error {
+    color: #b42318;
+  }
+
+  .account-list-footer {
+    display: flex;
+    justify-content: center;
+    padding: 16px 20px 20px;
+  }
+
+  .account-list-footer button {
+    min-height: 40px;
+    padding: 0 18px;
+    border: 1px solid var(--account-border);
+    border-radius: 8px;
+    background: #fff;
+    color: #334155;
+    font: inherit;
+    font-size: 0.86rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .account-list-footer button:disabled,
+  .account-refresh-btn:disabled {
+    cursor: wait;
+    opacity: 0.6;
+  }
+
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  @media (max-width: 720px) {
     #mainContainer {
-        display: flex;
-        flex-direction: row;
+      align-items: flex-start;
+      flex-direction: column;
     }
-    #addNewBtnContainer {
-        width: 250px;
-        display: flex;
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
+
+    .account-toolbar {
+      align-items: stretch;
+      flex-direction: column;
     }
-    #refreshBtn {
-        width: 45px;
-        height: 45px;
-        border-radius: 10px;
-    }
-    #addNewAccountBtn {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        text-decoration: none;
-        width: 180px;
-        height: 45px;
-        border-radius: 10px;
-        background-color: #183F30;
-        color: #e6e6e6;
-        cursor: pointer;
-        box-shadow: #00000052 2px 2px 3px 3px;
-        font-family: system-ui, -apple-system, sans-serif;
-        font-size: 1rem;
-        font-weight: 400 !important;
-    }
-    #accountManagementTitleContainer {
-        display: flex;
-        flex-direction: column;
-        width: 500px;
-        height: 100px;
-        flex: 1
-    }
-    #accountManagementTitleContainer>span {
-        font-family: system-ui, -apple-system, sans-serif;
-        font-size: 1rem;
-        font-weight: 400 !important;
-    }
-    #accountManagementTitleContainer>span:first-child {
-        font-size: 2.3rem;
-        font-weight: 500 !important;
-        color: #292929;
-    }
-    #accountManagementTitleContainer>span:last-child {
-        font-size: 1.1rem;
-        font-weight: 400 !;
-        color: #686868;
-    }
-    #accountListContainer {
-        width: 100%;
-    }
-    #accountListContainer>table {
-        width: 100%;
-        border: 2px solid #e9e9e9;
-        border-radius: 10px;
-        overflow: hidden;
-    }
-    thead {
-        background-color: #e9e9e9;
-        padding-left: 10px;
-    }
-    th, td {
-        font-family: system-ui, -apple-system, sans-serif;
-        font-size: 1rem;
-        font-weight: 500 !important;
-        color: #686868;
-        text-align: left;
-        height: 80px;
-        text-align: center;
-    }
-    #accountListBody>tr>td, #accountListFoot>tr>td {
-        border-top: 2px solid #d4d4d4;
-    }
-    #accountListBody>tr>td:nth-child(3) {
-        max-width: 100px;
-        overflow-x: auto;
-        scrollbar-width: thin;
-    }
-    #accountListBody>tr>td:nth-child(3)>span {
-        width: 100%;
-        height: 100%;
-        display: flex;
-        flex-direction: column;
-        align-content: center;
-        padding: 20px;
-    }
-    #accountListBody>tr>td:nth-child(3)>span:nth-child(1) {
-        display: block;
-    }
-    #accountListBody>tr>td:nth-child(3)>span:nth-child(2) {
-        display: none;
-    }
-    #accountListBody>tr>td>button {
-        border: 1px solid grey; 
-        border-radius: 5px; 
-        border-top: transparent; 
-        border-bottom: transparent; 
-        background-color: white; 
-        cursor: pointer;
-        font-family: system-ui, -apple-system, sans-serif;
-        font-size: 1.1rem;
-        font-weight: 600 !important;
-    }
-    #accountListBody>tr>td>button:first-child {
-        color: #183F30;
-    }
-    #accountListBody>tr>td>button:last-child {
-        color: #FF0000;
-    }
-    #accountListFoot {
-        display: flex;
-        flex-direction: row;
-        height: 80px;
-        justify-content: center;
-        align-items: center;
-    }
-    #loadMoreBtn {
-        width: 100px;
-        height: 50px;
-        border-radius: 10px;
-    }
-    @media screen and (max-width: 1110px) {
-        #accountManagementContainer {
-            padding: 8vw;
-        }
-    }
+  }
 </style>
 <script>
-    async function editUser(row) {
-        
+  const accountListBody = document.getElementById('accountListBody');
+  const accountCount = document.getElementById('accountCount');
+  const accountStatus = document.getElementById('accountStatus');
+  const accountSearchInput = document.getElementById('accountSearchInput');
+  const refreshBtn = document.getElementById('refreshBtn');
+  const loadMoreBtn = document.getElementById('loadMoreBtn');
+
+  const editModal = document.getElementById('editAccountBackContainer');
+  const editForm = document.getElementById('editAccountForm');
+  const editIdInput = document.getElementById('editAccountId');
+  const editNameInput = document.getElementById('editAccountName');
+  const editEmailInput = document.getElementById('editAccountEmail');
+  const editDepartmentSelect = document.getElementById('editAccountDepartment');
+  const editRoleSelect = document.getElementById('editAccountRole');
+  const editPasswordInput = document.getElementById('editAccountPassword');
+  const editFeedback = document.getElementById('editAccountFeedback');
+  const editSaveBtn = document.getElementById('editAccountSaveBtn');
+
+  let loadedUsers = [];
+  let offsetVal = 0;
+  let hasMore = true;
+  let isLoading = false;
+  let departmentsLoaded = false;
+
+  function setStatus(message, isError = false) {
+    accountStatus.textContent = message;
+    accountStatus.classList.toggle('is-error', isError);
+  }
+
+  async function readJsonResponse(response) {
+    try {
+      return await response.json();
+    } catch (error) {
+      throw new Error('The server returned an invalid response.');
     }
-    async function removeUser(row) {
-        if(!confirm('Are you sure you want to remove this user?')) return;
-        const data = {
-            facultyName: row.faculty_name,
-            email: row.email,
-            password: row.password,
-            department: row.department,
-            role: row.role,
-            joined_date: row.joined_date
-        };
-        try {
-            const response = await fetch('/apiAuth/removeUser', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(data)
-            });
-            if(!response.ok) return console.log('Error removing user: ' + response.status);
-            
-            alert('Account removed!');
-        } catch (err) {
-            console.error(err);
-        }
+  }
+
+  async function loadDepartments() {
+    const response = await fetch('/apiAuth/getDepartments');
+    const result = await readJsonResponse(response);
+    if (!response.ok) {
+      throw new Error(result.error || `Unable to load departments (status ${response.status}).`);
+    }
+    if (!result || !Array.isArray(result.departments)) {
+      throw new Error('The departments response is invalid.');
     }
 
-    var previousDataGetUsers;
-    var offsetVal = 0;
-    var departmentVal = null;
-    const accountListBody = document.getElementById('accountListBody');
-    async function getUsersList(offset = offsetVal, department = departmentVal, refreshOrLoad = null) {
-        if(refreshOrLoad === null) return alert('Something went wrong.');
-        if(refreshOrLoad === 'refresh') {
-            offsetVal = 0;
-        }
-        try {
-            const departmentsResponse = await fetch('/apiAuth/getDepartments');
-            if(!departmentsResponse.ok) return console.error('Error fetching departments: ' + departmentsResponse.status);
-            const departments = await departmentsResponse.json();
+    editDepartmentSelect.replaceChildren();
+    const noDepartmentOption = document.createElement('option');
+    noDepartmentOption.value = '';
+    noDepartmentOption.textContent = 'No department';
+    editDepartmentSelect.appendChild(noDepartmentOption);
+    result.departments.forEach(department => {
+      const option = document.createElement('option');
+      option.value = String(department.id);
+      option.textContent = department.department_name;
+      editDepartmentSelect.appendChild(option);
+    });
+    departmentsLoaded = true;
+  }
 
-            const data = {
-                offset: offsetVal,
-                department: departmentVal
-            };
-            const response = await fetch('/apiAuth/getUsersList', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json'
-                },
-                body: JSON.stringify(data)
-            });
-            if(!response.ok) return alert('Error fetching users: ' + response.status);
-            const result = await response.json();
-            if(refreshOrLoad === 'refresh') previousDataGetUsers = JSON.stringify(result);
+  function updateButtons() {
+    refreshBtn.disabled = isLoading;
+    loadMoreBtn.disabled = isLoading || !hasMore;
+  }
 
-            const accountListBody = document.getElementById('accountListBody');
-            if(refreshOrLoad === 'refresh') accountListBody.innerHTML = '';
+  function appendTextCell(row, value, className) {
+    const cell = document.createElement('td');
+    cell.textContent = value || '—';
+    if (className) cell.className = className;
+    row.appendChild(cell);
+    return cell;
+  }
 
-            result.forEach(row => {
-                const tr = document.createElement('tr');
-                var deptName = departments.departments[row.department - 1];
-            
-                tr.innerHTML = `
-                    <td>${row.faculty_name}</td>
-                    <td>${row.email}</td>
-                    <td>
-                        <span>*****</span>
-                        <span>${row.password}</span>
-                    </td>
-                    <td>${deptName.department_name}</td>
-                    <td>${row.role}</td>
-                    <td>${row.joined_date}</td>
-                    <td>
-                        <button class="editButton">Edit</button>
-                        <button class="removeButton">Remove</button>
-                    </td>
-                `;
-                tr.querySelector('.editButton').addEventListener('click', () => { editUser(row); });
-                tr.querySelector('.removeButton').addEventListener('click', () => { removeUser(row); });
-                accountListBody.appendChild(tr);
-            });
-        } catch (err) {
-            console.error(err);
-        }
-        offsetVal = accountListBody.rows.length;
+  function renderUsers() {
+    const query = accountSearchInput.value.trim().toLowerCase();
+    const filteredUsers = loadedUsers.filter(user => [
+      user.faculty_name,
+      user.email,
+      user.department_name,
+      user.role
+    ].some(value => String(value || '').toLowerCase().includes(query)));
+
+    accountListBody.replaceChildren();
+    accountCount.textContent = `${filteredUsers.length} shown · ${loadedUsers.length} loaded`;
+
+    if (!filteredUsers.length) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 6;
+      cell.className = 'account-empty';
+      cell.textContent = loadedUsers.length
+        ? 'No accounts match your search.'
+        : 'No accounts found.';
+      row.appendChild(cell);
+      accountListBody.appendChild(row);
+      return;
     }
-    getUsersList(null, departmentVal, 'refresh');
+
+    filteredUsers.forEach(user => {
+      const row = document.createElement('tr');
+      appendTextCell(row, user.faculty_name, 'account-name');
+      appendTextCell(row, user.email);
+      appendTextCell(row, user.department_name);
+
+      const roleCell = document.createElement('td');
+      const role = document.createElement('span');
+      role.className = 'account-role';
+      role.textContent = user.role === 'facultyMember'
+        ? 'Faculty member'
+        : user.role === 'chairPerson'
+          ? 'Chair person'
+          : user.role;
+      roleCell.appendChild(role);
+      row.appendChild(roleCell);
+
+      appendTextCell(row, user.joined_date);
+      const actionsCell = document.createElement('td');
+      const actions = document.createElement('div');
+      actions.className = 'account-actions';
+
+      const editButton = document.createElement('button');
+      editButton.type = 'button';
+      editButton.className = 'account-action-btn account-action-edit';
+      editButton.textContent = 'Edit';
+      editButton.addEventListener('click', () => editUser(user));
+
+      const removeButton = document.createElement('button');
+      removeButton.type = 'button';
+      removeButton.className = 'account-action-btn account-action-remove';
+      removeButton.textContent = 'Remove';
+      removeButton.addEventListener('click', () => removeUser(user, removeButton));
+
+      actions.append(editButton, removeButton);
+      actionsCell.appendChild(actions);
+      row.appendChild(actionsCell);
+      accountListBody.appendChild(row);
+    });
+  }
+
+  async function getUsersList(mode = 'refresh') {
+    if (isLoading || (mode === 'load' && !hasMore)) return false;
+    const isRefresh = mode === 'refresh';
+    if (isRefresh) {
+      offsetVal = 0;
+      loadedUsers = [];
+      hasMore = true;
+      renderUsers();
+    }
+
+    isLoading = true;
+    updateButtons();
+    setStatus('Loading accounts...');
+
+    try {
+      if (!departmentsLoaded) await loadDepartments();
+
+      const response = await fetch('/apiAuth/getUsersList', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          offset: isRefresh ? 0 : offsetVal,
+          department: null
+        })
+      });
+      const result = await readJsonResponse(response);
+      if (!response.ok) {
+        throw new Error(result.error || `Unable to load accounts (status ${response.status}).`);
+      }
+      if (!result || !Array.isArray(result.users) || typeof result.hasMore !== 'boolean') {
+        throw new Error('The accounts response is invalid.');
+      }
+
+      loadedUsers = isRefresh ? result.users : loadedUsers.concat(result.users);
+      offsetVal = loadedUsers.length;
+      hasMore = result.hasMore;
+      renderUsers();
+      setStatus(loadedUsers.length ? `Loaded ${loadedUsers.length} accounts.` : 'No accounts found.');
+      return true;
+    } catch (error) {
+      console.error('Unable to load accounts:', error);
+      if (isRefresh) hasMore = false;
+      setStatus(error.message || 'Unable to load accounts.', true);
+      return false;
+    } finally {
+      isLoading = false;
+      updateButtons();
+    }
+  }
+
+  function editUser(user) {
+    editIdInput.value = String(user.id);
+    editNameInput.value = user.faculty_name || '';
+    editEmailInput.value = user.email || '';
+    editDepartmentSelect.value = user.department === null ? '' : String(user.department);
+    editRoleSelect.value = user.role || 'facultyMember';
+    editPasswordInput.value = '';
+    editFeedback.textContent = '';
+    editModal.style.display = 'flex';
+    editModal.setAttribute('aria-hidden', 'false');
+    editNameInput.focus();
+  }
+
+  function closeEditUser() {
+    editModal.style.display = 'none';
+    editModal.setAttribute('aria-hidden', 'true');
+    editForm.reset();
+    editFeedback.textContent = '';
+  }
+
+  async function removeUser(user, button) {
+    if (!window.confirm(`Remove the account for ${user.faculty_name}?`)) return;
+    button.disabled = true;
+    try {
+      const response = await fetch('/apiAuth/removeUser', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: user.id })
+      });
+      const result = await readJsonResponse(response);
+      if (!response.ok) {
+        throw new Error(result.error || `Unable to remove account (status ${response.status}).`);
+      }
+
+      const refreshed = await getUsersList('refresh');
+      if (refreshed) setStatus('Account removed.');
+    } catch (error) {
+      console.error('Unable to remove account:', error);
+      setStatus(error.message || 'Unable to remove account.', true);
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  editForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!editForm.reportValidity()) return;
+
+    const payload = {
+      id: Number(editIdInput.value),
+      facultyName: editNameInput.value.trim(),
+      email: editEmailInput.value.trim(),
+      department: editDepartmentSelect.value,
+      role: editRoleSelect.value
+    };
+    if (editPasswordInput.value) payload.password = editPasswordInput.value;
+
+    editSaveBtn.disabled = true;
+    editFeedback.textContent = '';
+    try {
+      const response = await fetch('/apiAuth/updateUser', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const result = await readJsonResponse(response);
+      if (!response.ok) {
+        throw new Error(result.error || `Unable to update account (status ${response.status}).`);
+      }
+
+      closeEditUser();
+      const refreshed = await getUsersList('refresh');
+      if (refreshed) setStatus('Account updated.');
+    } catch (error) {
+      console.error('Unable to update account:', error);
+      editFeedback.textContent = error.message || 'Unable to update account.';
+    } finally {
+      editSaveBtn.disabled = false;
+    }
+  });
+
+  document.getElementById('editAccountCloseBtn').addEventListener('click', closeEditUser);
+  document.getElementById('editAccountCancelBtn').addEventListener('click', closeEditUser);
+  editModal.addEventListener('click', event => {
+    if (event.target === editModal) closeEditUser();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && editModal.getAttribute('aria-hidden') === 'false') {
+      closeEditUser();
+    }
+  });
+
+  accountSearchInput.addEventListener('input', renderUsers);
+  refreshBtn.addEventListener('click', () => getUsersList('refresh'));
+  loadMoreBtn.addEventListener('click', () => getUsersList('load'));
+  updateButtons();
+  getUsersList('refresh');
 </script>

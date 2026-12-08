@@ -651,60 +651,137 @@ router.post('/addNewAccount', async function(req, res, next) {
 });
 
 // Get users list
-router.post('/getUsersList', async function(req, res, next) {
-    const {
-        offset,
-        department
-    } = req.body;
+router.post('/getUsersList', async function(req, res) {
+    const body = req.body || {};
+    const offset = body.offset === undefined || body.offset === null ? 0 : Number(body.offset);
+    const departmentValue = body.department;
+    const departmentId = departmentValue === undefined || departmentValue === null || departmentValue === ''
+        ? null
+        : Number(departmentValue);
+
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+        return res.status(400).json({ error: 'The account page offset is invalid.' });
+    }
+    if (departmentId !== null && (!Number.isSafeInteger(departmentId) || departmentId <= 0)) {
+        return res.status(400).json({ error: 'The selected department is invalid.' });
+    }
 
     try {
-        if(department > 0) {
-            const result = await pool.query(`
-                SELECT *, TO_CHAR(joined_date, 'YYYY-MM-DD') AS joined_date
-                FROM users
-                WHERE department=${department}
-                ORDER BY faculty_name ASC
-                LIMIT 20 OFFSET ${offset};
-            `);
-            res.status(200).json(result.rows);
-        } else {
-            const result = await pool.query(`
-                SELECT *, TO_CHAR(joined_date, 'YYYY-MM-DD') AS joined_date
-                FROM users
-                ORDER BY faculty_name ASC
-                LIMIT 20 OFFSET ${offset};
-            `);
-            res.status(200).json(result.rows);
-        }
+        const result = await pool.query(`
+            SELECT users.id,
+                   users.faculty_name,
+                   users.email,
+                   users.department,
+                   departments.department_name,
+                   users.role,
+                   TO_CHAR(users.joined_date, 'YYYY-MM-DD') AS joined_date
+            FROM users
+            LEFT JOIN departments ON departments.id = users.department
+            WHERE ($1::integer IS NULL OR users.department = $1)
+            ORDER BY users.faculty_name ASC, users.id ASC
+            LIMIT 21 OFFSET $2
+        `, [departmentId, offset]);
+
+        res.status(200).json({
+            users: result.rows.slice(0, 20),
+            hasMore: result.rows.length > 20
+        });
     } catch (err) {
-        console.error(err);
+        console.error('Unable to fetch accounts:', err);
+        res.status(500).json({ error: 'Unable to load accounts.' });
+    }
+});
+
+// Update user account
+router.post('/updateUser', async function(req, res) {
+    const body = req.body || {};
+    const userId = Number(body.id);
+    const facultyName = typeof body.facultyName === 'string' ? body.facultyName.trim() : '';
+    const email = typeof body.email === 'string' ? body.email.trim() : '';
+    const departmentValue = body.department;
+    const departmentId = departmentValue === undefined || departmentValue === null || departmentValue === ''
+        ? null
+        : Number(departmentValue);
+    const role = body.role;
+    const password = body.password === undefined || body.password === null ? '' : body.password;
+
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+        return res.status(400).json({ error: 'The account identifier is invalid.' });
+    }
+    if (!facultyName || facultyName.length > 255) {
+        return res.status(400).json({ error: 'Enter a faculty name up to 255 characters.' });
+    }
+    if (email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: 'Enter a valid email address up to 255 characters.' });
+    }
+    if (departmentId !== null && (!Number.isSafeInteger(departmentId) || departmentId <= 0)) {
+        return res.status(400).json({ error: 'Select a valid department.' });
+    }
+    if (!['facultyMember', 'chairPerson'].includes(role)) {
+        return res.status(400).json({ error: 'Select a valid account role.' });
+    }
+    if (typeof password !== 'string' || (password && (password.length < 8 || Buffer.byteLength(password, 'utf8') > 72))) {
+        return res.status(400).json({ error: 'A new password must be at least 8 characters and no more than 72 bytes.' });
+    }
+
+    try {
+        let result;
+        if (password) {
+            const passwordHash = await bcrypt.hash(password, 10);
+            result = await pool.query(`
+                UPDATE users
+                SET faculty_name = $2,
+                    email = $3,
+                    department = $4,
+                    role = $5,
+                    password = $6
+                WHERE id = $1
+                RETURNING id
+            `, [userId, facultyName, email, departmentId, role, passwordHash]);
+        } else {
+            result = await pool.query(`
+                UPDATE users
+                SET faculty_name = $2,
+                    email = $3,
+                    department = $4,
+                    role = $5
+                WHERE id = $1
+                RETURNING id
+            `, [userId, facultyName, email, departmentId, role]);
+        }
+
+        if (!result.rowCount) {
+            return res.status(404).json({ error: 'The account no longer exists.' });
+        }
+        res.status(200).json({ message: 'Account updated.' });
+    } catch (err) {
+        if (err.code === '23505') {
+            return res.status(409).json({ error: 'That email address is already in use.' });
+        }
+        if (err.code === '23503') {
+            return res.status(400).json({ error: 'Select a valid department.' });
+        }
+        console.error('Unable to update account:', err);
+        res.status(500).json({ error: 'Unable to update account.' });
     }
 });
 
 // Remove user
-router.post('/removeUser', async function(req, res, next) {
-    const { 
-        facultyName,
-        email,
-        password,
-        department,
-        role,
-        joined_date
-    } = req.body;
+router.post('/removeUser', async function(req, res) {
+    const userId = Number(req.body && req.body.id);
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+        return res.status(400).json({ error: 'The account identifier is invalid.' });
+    }
 
     try {
-        const result = await pool.query(`
-            DELETE FROM users
-            WHERE faculty_name='${facultyName}'
-            AND email='${email}'
-            AND password='${password}'
-            AND department='${department}'
-            AND role='${role}'
-            AND joined_date='${joined_date}';
-        `);
-        res.status(200).json({message: 'Account removed!'});
+        const result = await pool.query('DELETE FROM users WHERE id = $1', [userId]);
+        if (!result.rowCount) {
+            return res.status(404).json({ error: 'The account no longer exists.' });
+        }
+        res.status(200).json({ message: 'Account removed.' });
     } catch (err) {
-        console.error(err);
+        console.error('Unable to remove account:', err);
+        res.status(500).json({ error: 'Unable to remove account.' });
     }
 });
 

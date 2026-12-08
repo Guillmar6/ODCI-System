@@ -1,0 +1,198 @@
+<div class="account-edit-modal" id="editAccountBackContainer" aria-hidden="true">
+  <section class="account-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="editAccountTitle">
+    <header class="account-edit-header">
+      <div>
+        <h2 id="editAccountTitle">Edit account</h2>
+        <p>Update account details and access role.</p>
+      </div>
+      <button type="button" class="account-edit-close" id="editAccountCloseBtn" aria-label="Close dialog">&times;</button>
+    </header>
+
+    <form id="editAccountForm">
+      <input type="hidden" id="editAccountId" name="id">
+
+      <label class="account-edit-field" for="editAccountName">
+        <span>Faculty name</span>
+        <input id="editAccountName" name="facultyName" type="text" maxlength="255" autocomplete="name" required>
+      </label>
+
+      <label class="account-edit-field" for="editAccountEmail">
+        <span>Email address</span>
+        <input id="editAccountEmail" name="email" type="email" maxlength="255" autocomplete="email" required>
+      </label>
+
+      <label class="account-edit-field" for="editAccountDepartment">
+        <span>Department</span>
+        <select id="editAccountDepartment" name="department">
+          <option value="">No department</option>
+        </select>
+      </label>
+
+      <label class="account-edit-field" for="editAccountRole">
+        <span>Role</span>
+        <select id="editAccountRole" name="role" required>
+          <option value="facultyMember">Faculty member</option>
+          <option value="chairPerson">Chair person</option>
+        </select>
+      </label>
+
+      <label class="account-edit-field" for="editAccountPassword">
+        <span>New password <small>(optional)</small></span>
+        <input
+          id="editAccountPassword"
+          name="password"
+          type="password"
+          minlength="8"
+          maxlength="72"
+          autocomplete="new-password"
+          placeholder="Leave blank to keep the current password"
+        >
+      </label>
+
+      <p class="account-edit-feedback" id="editAccountFeedback" role="status" aria-live="polite"></p>
+
+      <footer class="account-edit-actions">
+        <button type="button" class="account-edit-cancel" id="editAccountCancelBtn">Cancel</button>
+        <button type="submit" class="account-edit-save" id="editAccountSaveBtn">Save changes</button>
+      </footer>
+    </form>
+  </section>
+</div>
+
+<style>
+  .account-edit-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    overflow-y: auto;
+    background: rgb(15 23 42 / 55%);
+    font-family: system-ui, -apple-system, 'Inter', sans-serif;
+  }
+
+  .account-edit-dialog {
+    width: min(100%, 560px);
+    padding: 28px;
+    border: 1px solid #e2e8f0;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 24px 70px rgb(15 23 42 / 22%);
+  }
+
+  .account-edit-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 22px;
+  }
+
+  .account-edit-header h2 {
+    margin: 0;
+    color: #17231d;
+    font-size: 1.4rem;
+  }
+
+  .account-edit-header p {
+    margin: 6px 0 0;
+    color: #64748b;
+    font-size: 0.9rem;
+  }
+
+  .account-edit-close {
+    width: 36px;
+    height: 36px;
+    border: 0;
+    border-radius: 8px;
+    background: #f1f5f9;
+    color: #334155;
+    font-size: 1.5rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .account-edit-field {
+    display: grid;
+    gap: 7px;
+    margin-bottom: 16px;
+    color: #334155;
+    font-size: 0.88rem;
+    font-weight: 600;
+  }
+
+  .account-edit-field small {
+    color: #64748b;
+    font-weight: 400;
+  }
+
+  .account-edit-field input,
+  .account-edit-field select {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    background: #fff;
+    color: #17231d;
+    font: inherit;
+    font-weight: 400;
+  }
+
+  .account-edit-field input:focus,
+  .account-edit-field select:focus {
+    outline: 3px solid rgb(24 121 78 / 18%);
+    border-color: #18794e;
+  }
+
+  .account-edit-feedback {
+    min-height: 20px;
+    margin: 0 0 14px;
+    color: #b42318;
+    font-size: 0.84rem;
+  }
+
+  .account-edit-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  .account-edit-actions button {
+    min-height: 42px;
+    padding: 0 16px;
+    border-radius: 8px;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .account-edit-cancel {
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #334155;
+  }
+
+  .account-edit-save {
+    border: 1px solid #183f30;
+    background: #183f30;
+    color: #fff;
+  }
+
+  .account-edit-actions button:disabled {
+    cursor: wait;
+    opacity: 0.65;
+  }
+
+  @media (max-width: 520px) {
+    .account-edit-dialog {
+      padding: 22px;
+    }
+
+    .account-edit-modal {
+      padding: 12px;
+    }
+  }
+</style>
