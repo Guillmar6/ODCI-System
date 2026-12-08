@@ -132,6 +132,47 @@ function asyncActivitySubmissions() {
 
         CREATE INDEX IF NOT EXISTS async_activity_submissions_user_date_idx
         ON async_activity_submissions(user_id, submitted_at DESC);
+
+        CREATE TABLE IF NOT EXISTS "activity_audit_logs"(
+            id BIGSERIAL PRIMARY KEY,
+            event_type VARCHAR(50) NOT NULL,
+            actor_user_id INT REFERENCES users(id) ON DELETE SET NULL,
+            actor_name VARCHAR(255) NOT NULL,
+            submission_id INT NOT NULL,
+            course_code VARCHAR(40) NOT NULL,
+            activity_title VARCHAR(140) NOT NULL,
+            activity_date DATE NOT NULL,
+            proof_type VARCHAR(10) NOT NULL CHECK (proof_type IN ('file', 'link')),
+            occurred_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE(event_type, submission_id)
+        );
+
+        CREATE INDEX IF NOT EXISTS activity_audit_logs_occurred_idx
+        ON activity_audit_logs(occurred_at DESC, id DESC);
+
+        INSERT INTO activity_audit_logs(
+            event_type,
+            actor_user_id,
+            actor_name,
+            submission_id,
+            course_code,
+            activity_title,
+            activity_date,
+            proof_type,
+            occurred_at
+        )
+        SELECT 'ASYNC_ACTIVITY_SUBMITTED',
+               submissions.user_id,
+               users.faculty_name,
+               submissions.id,
+               submissions.course_code,
+               submissions.activity_title,
+               submissions.activity_date,
+               submissions.proof_type,
+               COALESCE(submissions.submitted_at, CURRENT_TIMESTAMP)
+        FROM async_activity_submissions AS submissions
+        JOIN users ON users.id = submissions.user_id
+        ON CONFLICT (event_type, submission_id) DO NOTHING;
     `);
 }
 
