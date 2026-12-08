@@ -52,10 +52,17 @@ function tickets() {
             id VARCHAR(255) UNIQUE NOT NULL,
             ticket_name INT REFERENCES users(id) NOT NULL,
             ticket_subject VARCHAR(255) NOT NULL,
-            ticket_proof VARCHAR(255) NOT NULL,
+            ticket_details TEXT NOT NULL,
+            ticket_proof TEXT NOT NULL,
             ticket_status VARCHAR(255) NOT NULL,
             ticket_date DATE DEFAULT CURRENT_DATE
         );
+
+        ALTER TABLE tickets
+        ADD COLUMN IF NOT EXISTS ticket_details TEXT;
+
+        ALTER TABLE tickets
+        ALTER COLUMN ticket_proof TYPE TEXT;
     `);
 }
 
