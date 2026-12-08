@@ -7,6 +7,12 @@ const pool = require('../config/db');
 
 const router = express.Router();
 
+async function verifyAdminPassword(password, storedPassword) {
+    if (typeof storedPassword !== 'string') return false;
+    if (password === storedPassword) return true;
+    return bcrypt.compare(password, storedPassword);
+}
+
 // login api for USERS
 router.post('/login', async function(req, res, next) {
     const values = req.body;
@@ -64,10 +70,8 @@ router.post('/admin/login', async function(req, res, next) {
         `, [loginValue]);
         if(!result.rows[0]) return res.redirect(`/admin/login?message=Incorrect+username/email+or+password.`);
         
-        const isPasswordValidNoHash = password === result.rows[0].admin_password;
-        const isPasswordValidHash = await bcrypt.compare(password, result.rows[0].admin_password);
-
-        if(!isPasswordValidNoHash && !isPasswordValidHash) return res.redirect(`/admin/login?message=Incorrect+username/email+or+password.`);
+        const isPasswordValid = await verifyAdminPassword(password, result.rows[0].admin_password);
+        if (!isPasswordValid) return res.redirect('/admin/login?message=Incorrect+username/email+or+password.');
 
         const token = jwt.sign(
             {
