@@ -52,7 +52,8 @@ function tickets() {
             id INT UNIQUE NOT NULL,
             ticket_subject VARCHAR(255) NOT NULL,
             ticket_proof VARCHAR(255) NOT NULL,
-            ticket_status VARCHAR(255) NOT NULL
+            ticket_status VARCHAR(255) NOT NULL,
+            ticket_date DATE DEFAULT CURRENT_DATE
         );
     `);
 }
