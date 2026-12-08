@@ -1192,6 +1192,195 @@ router.get('/getDepartments', async function(req, res, next) {
     }
 });
 
+router.get('/getReportsAnalytics', async function(req, res) {
+    const period = req.query.period;
+    const departmentValue = req.query.departmentId;
+    const departmentId = departmentValue === undefined || departmentValue === '' || departmentValue === 'ALL'
+        ? null
+        : typeof departmentValue === 'string' ? Number(departmentValue) : NaN;
+
+    if (!['Weekly', 'Monthly'].includes(period)) {
+        return res.status(400).json({ error: 'Choose a valid reporting period.' });
+    }
+    if (departmentId !== null && (!Number.isSafeInteger(departmentId) || departmentId <= 0)) {
+        return res.status(400).json({ error: 'Choose a valid department.' });
+    }
+
+    try {
+        const departmentResult = await pool.query(`
+            SELECT id, department_name AS name
+            FROM departments
+            ORDER BY department_name ASC, id ASC
+        `);
+        const departmentOptions = departmentResult.rows;
+        if (departmentId !== null && !departmentOptions.some(department => department.id === departmentId)) {
+            return res.status(400).json({ error: 'The selected department does not exist.' });
+        }
+
+        const result = await pool.query(`
+            WITH bounds AS (
+                SELECT CASE
+                           WHEN $1 = 'Weekly' THEN date_trunc('week', CURRENT_DATE)::date - 21
+                           ELSE date_trunc('year', CURRENT_DATE)::date
+                       END AS start_date,
+                       CASE
+                           WHEN $1 = 'Weekly' THEN date_trunc('week', CURRENT_DATE)::date
+                           ELSE date_trunc('month', CURRENT_DATE)::date
+                       END AS current_period_start,
+                       CURRENT_DATE::date AS end_date
+            ),
+            calendar AS (
+                SELECT generated.generated_date::date AS activity_date
+                FROM bounds
+                CROSS JOIN LATERAL generate_series(
+                    bounds.start_date,
+                    bounds.end_date,
+                    INTERVAL '1 day'
+                ) AS generated(generated_date)
+            ),
+            periods AS (
+                SELECT DISTINCT CASE
+                           WHEN $1 = 'Weekly' THEN date_trunc('week', activity_date)::date
+                           ELSE date_trunc('month', activity_date)::date
+                       END AS period_start
+                FROM calendar
+            ),
+            selected_departments AS (
+                SELECT id, department_name
+                FROM departments
+                WHERE $2::integer IS NULL OR id = $2::integer
+            ),
+            expected AS (
+                SELECT CASE
+                           WHEN $1 = 'Weekly' THEN date_trunc('week', calendar.activity_date)::date
+                           ELSE date_trunc('month', calendar.activity_date)::date
+                       END AS period_start,
+                       users.department AS department_id,
+                       COUNT(*)::integer AS expected
+                FROM calendar
+                JOIN user_async_schedules AS schedules
+                  ON schedules.schedule_year = EXTRACT(YEAR FROM calendar.activity_date)::integer
+                 AND schedules.day_of_week = CASE EXTRACT(ISODOW FROM calendar.activity_date)::integer
+                     WHEN 1 THEN 'Monday'
+                     WHEN 2 THEN 'Tuesday'
+                     WHEN 3 THEN 'Wednesday'
+                     WHEN 4 THEN 'Thursday'
+                     WHEN 5 THEN 'Friday'
+                     WHEN 6 THEN 'Saturday'
+                     ELSE 'Sunday'
+                 END
+                JOIN users ON users.id = schedules.user_id
+                WHERE users.role = 'facultyMember'
+                  AND ($2::integer IS NULL OR users.department = $2::integer)
+                GROUP BY 1, 2
+            ),
+            submissions AS (
+                SELECT CASE
+                           WHEN $1 = 'Weekly' THEN date_trunc('week', submissions.activity_date)::date
+                           ELSE date_trunc('month', submissions.activity_date)::date
+                       END AS period_start,
+                       users.department AS department_id,
+                       COUNT(*)::integer AS submitted,
+                       COUNT(*) FILTER (
+                           WHERE submissions.submitted_at::date <= submissions.activity_date
+                       )::integer AS on_time
+                FROM async_activity_submissions AS submissions
+                JOIN users ON users.id = submissions.user_id
+                CROSS JOIN bounds
+                WHERE submissions.activity_date BETWEEN bounds.start_date AND bounds.end_date
+                  AND users.role = 'facultyMember'
+                  AND ($2::integer IS NULL OR users.department = $2::integer)
+                GROUP BY 1, 2
+            )
+            SELECT periods.period_start,
+                   CASE
+                       WHEN $1 = 'Weekly' THEN TO_CHAR(periods.period_start, 'Mon DD')
+                       ELSE TO_CHAR(periods.period_start, 'Mon')
+                   END AS period_label,
+                   bounds.current_period_start,
+                   bounds.end_date AS report_date,
+                   selected_departments.id AS department_id,
+                   selected_departments.department_name AS department_name,
+                   COALESCE(expected.expected, 0) AS expected,
+                   COALESCE(submissions.submitted, 0) AS submitted,
+                   COALESCE(submissions.on_time, 0) AS on_time
+            FROM periods
+            CROSS JOIN selected_departments
+            CROSS JOIN bounds
+            LEFT JOIN expected
+              ON expected.period_start = periods.period_start
+             AND expected.department_id = selected_departments.id
+            LEFT JOIN submissions
+              ON submissions.period_start = periods.period_start
+             AND submissions.department_id = selected_departments.id
+            ORDER BY periods.period_start ASC, selected_departments.department_name ASC
+        `, [period, departmentId]);
+
+        const currentPeriodStart = result.rows.length
+            ? result.rows[0].current_period_start
+            : null;
+        const reportDate = result.rows.length
+            ? result.rows[0].report_date
+            : new Date().toISOString().slice(0, 10);
+        const departmentStats = new Map();
+        const trendStats = new Map();
+
+        result.rows.forEach(row => {
+            const periodStart = String(row.period_start);
+            let trend = trendStats.get(periodStart);
+            if (!trend) {
+                trend = {
+                    periodStart,
+                    label: row.period_label,
+                    expected: 0,
+                    submitted: 0,
+                    onTime: 0
+                };
+                trendStats.set(periodStart, trend);
+            }
+            trend.expected += row.expected;
+            trend.submitted += row.submitted;
+            trend.onTime += row.on_time;
+
+            let department = departmentStats.get(row.department_id);
+            if (!department) {
+                department = {
+                    id: row.department_id,
+                    name: row.department_name,
+                    expected: 0,
+                    submitted: 0,
+                    onTime: 0
+                };
+                departmentStats.set(row.department_id, department);
+            }
+            if (periodStart === String(currentPeriodStart)) {
+                department.expected = row.expected;
+                department.submitted = row.submitted;
+                department.onTime = row.on_time;
+            }
+        });
+
+        const departments = Array.from(departmentStats.values()).map(department => ({
+            ...department,
+            completionRate: department.expected
+                ? Math.min(department.onTime / department.expected, 1) * 100
+                : null
+        }));
+
+        res.status(200).json({
+            period,
+            reportDate,
+            currentPeriodStart,
+            departments,
+            departmentOptions,
+            trends: Array.from(trendStats.values())
+        });
+    } catch (err) {
+        console.error('Unable to build reports analytics:', err);
+        res.status(500).json({ error: 'Unable to load reports analytics.' });
+    }
+});
+
 router.get('/getAsyncScheduleSubmissions/:userId/:activityDate', async function(req, res) {
     const userId = Number(req.params.userId);
     const activityDate = req.params.activityDate;
