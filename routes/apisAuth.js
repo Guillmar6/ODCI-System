@@ -707,6 +707,8 @@ router.post('/addNewAccount', async function(req, res, next) {
 });
 
 // Get users list
+const ACCOUNT_PAGE_SIZE = 20;
+
 router.post('/getUsersList', async function(req, res) {
     const body = req.body || {};
     const offset = body.offset === undefined || body.offset === null ? 0 : Number(body.offset);
@@ -735,12 +737,12 @@ router.post('/getUsersList', async function(req, res) {
             LEFT JOIN departments ON departments.id = users.department
             WHERE ($1::integer IS NULL OR users.department = $1)
             ORDER BY users.faculty_name ASC, users.id ASC
-            LIMIT 21 OFFSET $2
-        `, [departmentId, offset]);
+            LIMIT $3 OFFSET $2
+        `, [departmentId, offset, ACCOUNT_PAGE_SIZE + 1]);
 
         res.status(200).json({
-            users: result.rows.slice(0, 20),
-            hasMore: result.rows.length > 20
+            users: result.rows.slice(0, ACCOUNT_PAGE_SIZE),
+            hasMore: result.rows.length > ACCOUNT_PAGE_SIZE
         });
     } catch (err) {
         console.error('Unable to fetch accounts:', err);

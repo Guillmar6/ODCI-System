@@ -328,6 +328,7 @@
   }
 </style>
 <script>
+  const ACCOUNT_PAGE_SIZE = 20;
   const accountListBody = document.getElementById('accountListBody');
   const accountCount = document.getElementById('accountCount');
   const accountStatus = document.getElementById('accountStatus');
@@ -391,7 +392,7 @@
 
   function updateButtons() {
     refreshBtn.disabled = isLoading;
-    loadMoreBtn.disabled = isLoading || !hasMore;
+    loadMoreBtn.disabled = isLoading;
   }
 
   function appendTextCell(row, value, className) {
@@ -482,6 +483,7 @@
     updateButtons();
     setStatus('Loading accounts...');
 
+    const pageOffset = isRefresh ? 0 : offsetVal;
     try {
       if (!departmentsLoaded) await loadDepartments();
 
@@ -489,7 +491,7 @@
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          offset: isRefresh ? 0 : offsetVal,
+          offset: pageOffset,
           department: null
         })
       });
@@ -500,9 +502,12 @@
       if (!result || !Array.isArray(result.users) || typeof result.hasMore !== 'boolean') {
         throw new Error('The accounts response is invalid.');
       }
+      if (result.users.length > ACCOUNT_PAGE_SIZE) {
+        throw new Error('The accounts response exceeded the page size.');
+      }
 
       loadedUsers = isRefresh ? result.users : loadedUsers.concat(result.users);
-      offsetVal = loadedUsers.length;
+      offsetVal = pageOffset + result.users.length;
       hasMore = result.hasMore;
       renderUsers();
       setStatus(loadedUsers.length ? `Loaded ${loadedUsers.length} accounts.` : 'No accounts found.');
