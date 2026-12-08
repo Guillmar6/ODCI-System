@@ -326,6 +326,9 @@
       flex-direction: column;
     }
   }
+  #loadMoreBtn {
+    cursor: pointer;
+  }
 </style>
 <script>
   const ACCOUNT_PAGE_SIZE = 20;
@@ -392,7 +395,7 @@
 
   function updateButtons() {
     refreshBtn.disabled = isLoading;
-    loadMoreBtn.disabled = isLoading;
+    loadMoreBtn.disabled = isLoading || !hasMore;
   }
 
   function appendTextCell(row, value, className) {
