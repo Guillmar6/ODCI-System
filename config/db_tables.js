@@ -66,6 +66,23 @@ function tickets() {
     `);
 }
 
+function userAsyncSchedules() {
+    template(`
+        CREATE TABLE IF NOT EXISTS "user_async_schedules"(
+            id SERIAL PRIMARY KEY,
+            user_id INT REFERENCES users(id) ON DELETE CASCADE NOT NULL,
+            day_of_week VARCHAR(10) NOT NULL,
+            start_time TIME NOT NULL,
+            end_time TIME NOT NULL,
+            schedule_text TEXT NOT NULL,
+            uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX IF NOT EXISTS user_async_schedules_user_day_idx
+        ON user_async_schedules(user_id, day_of_week, start_time);
+    `);
+}
+
 function users() {
     template(`
         CREATE TABLE IF NOT EXISTS "users"(
@@ -95,3 +112,4 @@ departments();
 users();
 admins();
 tickets();
+userAsyncSchedules();

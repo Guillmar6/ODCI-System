@@ -9,6 +9,7 @@ const multer = require('multer');
 
 const pool = require('../config/db');
 const { authorizedRole } = require('../config/auth');
+const { parseAsyncScheduleWorkbook } = require('./asyncScheduleParser');
 
 const router = express.Router();
 const userTicketsRouter = express.Router();
@@ -48,6 +49,27 @@ const ticketUpload = multer({
     }
 });
 
+const asyncScheduleUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 10 * 1024 * 1024,
+        files: 1,
+        fields: 0
+    },
+    fileFilter: function(req, file, callback) {
+        const isXlsx = path.extname(file.originalname).toLowerCase() === '.xlsx';
+        const validMimeTypes = [
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/octet-stream',
+            'application/vnd.ms-excel'
+        ];
+        if (!isXlsx || !validMimeTypes.includes(file.mimetype)) {
+            return callback(new Error('Upload an Excel workbook in .xlsx format.'));
+        }
+        callback(null, true);
+    }
+});
+
 function handleTicketUpload(req, res, next) {
     ticketUpload.single('proof')(req, res, function(err) {
         if (!err) return next();
@@ -66,6 +88,25 @@ function handleTicketUpload(req, res, next) {
 
         console.error('Ticket attachment upload failed:', err);
         return res.status(500).json({ error: 'Unable to save the ticket attachment.' });
+    });
+}
+
+function handleAsyncScheduleUpload(req, res, next) {
+    asyncScheduleUpload.single('workbook')(req, res, function(err) {
+        if (!err) return next();
+        if (err instanceof multer.MulterError) {
+            const tooLarge = err.code === 'LIMIT_FILE_SIZE';
+            return res.status(tooLarge ? 413 : 400).json({
+                error: tooLarge
+                    ? 'Excel workbooks must be 10 MB or smaller.'
+                    : 'Upload only one Excel workbook.'
+            });
+        }
+        if (err.message === 'Upload an Excel workbook in .xlsx format.') {
+            return res.status(400).json({ error: err.message });
+        }
+        console.error('Async schedule upload failed:', err);
+        return res.status(500).json({ error: 'Unable to receive the Excel workbook.' });
     });
 }
 
@@ -185,6 +226,102 @@ userTicketsRouter.post('/raiseTicket', handleTicketUpload, async function(req, r
         await removeUploadedAttachment(req.file);
         console.error('Unable to raise ticket:', err);
         res.status(500).json({ error: 'Unable to submit your ticket.' });
+    }
+});
+
+userTicketsRouter.get('/myAsyncSchedules', async function(req, res) {
+    try {
+        const result = await pool.query(`
+            SELECT id,
+                   day_of_week AS "dayOfWeek",
+                   TO_CHAR(start_time, 'HH24:MI') AS "startTime",
+                   TO_CHAR(end_time, 'HH24:MI') AS "endTime",
+                   schedule_text AS "scheduleText"
+            FROM user_async_schedules
+            WHERE user_id = $1
+            ORDER BY CASE day_of_week
+                       WHEN 'Monday' THEN 1
+                       WHEN 'Tuesday' THEN 2
+                       WHEN 'Wednesday' THEN 3
+                       WHEN 'Thursday' THEN 4
+                       WHEN 'Friday' THEN 5
+                       WHEN 'Saturday' THEN 6
+                       ELSE 7
+                     END,
+                     start_time
+        `, [req.user.id]);
+        res.status(200).json({ schedules: result.rows });
+    } catch (err) {
+        console.error('Unable to fetch async schedules:', err);
+        res.status(500).json({ error: 'Unable to load your async schedule.' });
+    }
+});
+
+userTicketsRouter.post('/uploadAsyncSchedule', handleAsyncScheduleUpload, async function(req, res) {
+    const userId = Number(req.user.id);
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+        return res.status(401).json({ error: 'Your user session is invalid. Please sign in again.' });
+    }
+    if (!req.file) {
+        return res.status(400).json({ error: 'Choose an .xlsx workbook to upload.' });
+    }
+
+    let schedules;
+    try {
+        schedules = await parseAsyncScheduleWorkbook(req.file.buffer);
+    } catch (err) {
+        return res.status(422).json({
+            error: err.message || 'Unable to read the schedule workbook.'
+        });
+    }
+    if (!schedules.length) {
+        return res.status(422).json({
+            error: 'No entries containing "(Async)" were found. Your saved schedule was not changed.'
+        });
+    }
+
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        await client.query('DELETE FROM user_async_schedules WHERE user_id = $1', [userId]);
+
+        for (const schedule of schedules) {
+            await client.query(`
+                INSERT INTO user_async_schedules(
+                    user_id,
+                    day_of_week,
+                    start_time,
+                    end_time,
+                    schedule_text
+                )
+                VALUES($1, $2, $3, $4, $5)
+            `, [
+                userId,
+                schedule.dayOfWeek,
+                schedule.startTime,
+                schedule.endTime,
+                schedule.scheduleText
+            ]);
+        }
+
+        await client.query('COMMIT');
+        res.status(201).json({
+            message: 'Async schedule saved.',
+            count: schedules.length
+        });
+    } catch (err) {
+        if (client) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Unable to roll back async schedule update:', rollbackError);
+            }
+        }
+        console.error('Unable to save async schedule:', err);
+        res.status(500).json({ error: 'Unable to save your async schedule.' });
+    } finally {
+        if (client) client.release();
     }
 });
 

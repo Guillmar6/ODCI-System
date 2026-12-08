@@ -1,0 +1,756 @@
+<div id="user-async-schedules">
+  <div class="uas-main">
+    <div class="uas-title">
+      <h1>Async Schedules</h1>
+      <p>Manage your weekly schedule.</p>
+    </div>
+
+    <div class="uas-controls">
+      <label for="uasMonthFilter">Month</label>
+      <select id="uasMonthFilter">
+        <option value="ALL">All Months (1–12)</option>
+      </select>
+
+      <button type="button" id="uasRefreshBtn" title="Refresh schedule">
+        <img src="/images/refresh.png" alt="">
+        <span>Refresh</span>
+      </button>
+    </div>
+  </div>
+
+  <section class="uas-upload-panel" aria-labelledby="uasUploadTitle">
+    <div>
+      <h2 id="uasUploadTitle">Upload your Excel timetable</h2>
+      <p>Only schedule blocks labeled “(Async)” will be imported. A successful upload replaces your previous async entries.</p>
+      <a class="uas-sample-link" href="/samples/async-schedule-sample.xlsx" download>Download the sample workbook</a>
+    </div>
+    <form id="uasUploadForm">
+      <label for="uasWorkbook">Excel workbook (.xlsx)</label>
+      <input type="file" id="uasWorkbook" name="workbook" accept=".xlsx" required>
+      <small id="uasFileName">Maximum file size: 10 MB.</small>
+      <button type="submit" id="uasUploadBtn">Import async schedules</button>
+      <p id="uasUploadStatus" role="status" aria-live="polite"></p>
+    </form>
+  </section>
+
+  <p id="uasLoadStatus" role="status" aria-live="polite"></p>
+
+  <div class="uas-table-container">
+    <div class="uas-table-scroll">
+      <table class="uas-table">
+        <thead>
+          <tr id="uasMonths"></tr>
+          <tr id="uasWeeks"></tr>
+          <tr id="uasDays"></tr>
+        </thead>
+        <tbody id="uasTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="uas-legend" aria-label="Schedule status legend">
+    <span><strong>Color:</strong></span>
+    <span class="uas-badge uas-status-async">Async schedule</span>
+    <span>Empty</span>
+  </div>
+
+  <dialog id="uasDetailsDialog" class="uas-dialog" aria-labelledby="uasDialogTitle">
+    <div class="uas-dialog-header">
+      <div>
+        <p>MY ASYNC SCHEDULE</p>
+        <h2 id="uasDialogTitle"></h2>
+      </div>
+      <button type="button" id="uasDialogClose" aria-label="Close schedule details">&times;</button>
+    </div>
+    <div id="uasDialogContent" class="uas-dialog-content"></div>
+  </dialog>
+
+  <span id="uasFacultyName" hidden><%= profileName %></span>
+</div>
+
+<style>
+  #user-async-schedules {
+    --uas-primary: #183f30;
+    --uas-primary-hover: #112d22;
+    --uas-page: #f8fafc;
+    --uas-surface: #fff;
+    --uas-header: #f1f5f9;
+    --uas-border: #e2e8f0;
+    --uas-text: #0f172a;
+    --uas-muted: #64748b;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 32px 48px;
+    background: var(--uas-page);
+    color: var(--uas-text);
+    font-family: system-ui, -apple-system, 'Inter', sans-serif;
+  }
+
+  #user-async-schedules *,
+  #user-async-schedules *::before,
+  #user-async-schedules *::after {
+    box-sizing: border-box;
+    font-family: inherit;
+  }
+
+  .uas-main {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    margin-bottom: 20px;
+  }
+
+  .uas-title h1 {
+    margin: 0;
+    color: #1e293b;
+    font-size: 1.75rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+  }
+
+  .uas-title p {
+    margin: 4px 0 0;
+    color: var(--uas-muted);
+    font-size: 0.9rem;
+  }
+
+  .uas-controls {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .uas-controls label {
+    color: var(--uas-muted);
+    font-size: 0.875rem;
+  }
+
+  .uas-controls select {
+    height: 40px;
+    min-width: 190px;
+    padding: 0 12px;
+    border: 1px solid var(--uas-border);
+    border-radius: 8px;
+    background: var(--uas-surface);
+    color: var(--uas-text);
+    font-size: 0.875rem;
+  }
+
+  .uas-controls select:focus-visible,
+  #uasRefreshBtn:focus-visible,
+  .uas-table td.schedule-cell button:focus-visible,
+  #uasUploadBtn:focus-visible,
+  #uasWorkbook:focus-visible {
+    outline: 2px solid var(--uas-primary);
+    outline-offset: 2px;
+  }
+
+  #uasRefreshBtn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    height: 40px;
+    padding: 0 12px;
+    border: 1px solid var(--uas-border);
+    border-radius: 8px;
+    background: var(--uas-surface);
+    color: var(--uas-text);
+    cursor: pointer;
+    transition: background-color 0.15s;
+  }
+
+  #uasRefreshBtn:hover {
+    background: var(--uas-header);
+  }
+
+  #uasRefreshBtn img {
+    width: 18px;
+    height: 18px;
+    object-fit: contain;
+  }
+
+  .uas-upload-panel {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 0.9fr);
+    align-items: center;
+    gap: 24px;
+    margin-bottom: 20px;
+    padding: 18px 20px;
+    border: 1px solid var(--uas-border);
+    border-radius: 12px;
+    background: var(--uas-surface);
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+
+  .uas-upload-panel h2 {
+    margin: 0;
+    color: #1e293b;
+    font-size: 1rem;
+  }
+
+  .uas-upload-panel > div > p {
+    margin: 6px 0 0;
+    color: var(--uas-muted);
+    font-size: 0.85rem;
+  }
+
+  .uas-sample-link {
+    display: inline-block;
+    margin-top: 10px;
+    color: var(--uas-primary);
+    font-size: 0.84rem;
+    font-weight: 600;
+  }
+
+  #uasUploadForm {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    gap: 8px 10px;
+  }
+
+  #uasUploadForm label,
+  #uasFileName,
+  #uasUploadStatus {
+    grid-column: 1 / -1;
+  }
+
+  #uasUploadForm label {
+    color: var(--uas-text);
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+
+  #uasWorkbook {
+    min-width: 0;
+    width: 100%;
+    padding: 7px;
+    border: 1px solid var(--uas-border);
+    border-radius: 7px;
+    background: var(--uas-surface);
+    color: var(--uas-text);
+    font-size: 0.82rem;
+  }
+
+  #uasFileName,
+  #uasUploadStatus,
+  #uasLoadStatus {
+    min-height: 16px;
+    margin: 0;
+    color: var(--uas-muted);
+    font-size: 0.78rem;
+  }
+
+  #uasUploadStatus.error,
+  #uasLoadStatus.error {
+    color: #b42318;
+  }
+
+  #uasUploadStatus.success {
+    color: var(--uas-primary);
+  }
+
+  #uasUploadBtn {
+    justify-self: start;
+    min-height: 38px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--uas-primary);
+    color: #fff;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  #uasUploadBtn:hover {
+    background: var(--uas-primary-hover);
+  }
+
+  #uasUploadBtn:disabled {
+    cursor: wait;
+    opacity: 0.65;
+  }
+
+  #uasLoadStatus {
+    margin: -8px 0 12px;
+  }
+
+  .uas-table-container {
+    width: 100%;
+    overflow: hidden;
+    border: 1px solid var(--uas-border);
+    border-radius: 12px;
+    background: var(--uas-surface);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+  }
+
+  .uas-table-scroll {
+    width: 100%;
+    overflow: auto;
+    scrollbar-color: #94a3b8 #f1f5f9;
+    scrollbar-width: thin;
+  }
+
+  .uas-table {
+    width: max-content;
+    min-width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+  }
+
+  .uas-table th,
+  .uas-table td {
+    padding: 10px 14px;
+    border-right: 1px solid var(--uas-border);
+    border-bottom: 1px solid var(--uas-border);
+    font-size: 0.85rem;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .uas-table thead th {
+    position: sticky;
+    z-index: 2;
+    background: var(--uas-header);
+    color: #334155;
+    font-weight: 600;
+  }
+
+  #uasMonths th { top: 0; height: 38px; }
+  #uasWeeks th { top: 38px; height: 36px; }
+  #uasDays th { top: 74px; height: 40px; }
+
+  .uas-table .uas-name {
+    position: sticky;
+    left: 0;
+    z-index: 3;
+    width: 200px;
+    min-width: 200px;
+    background: var(--uas-surface);
+    text-align: left;
+    font-weight: 500;
+    box-shadow: 2px 0 6px rgba(0, 0, 0, 0.04);
+  }
+
+  .uas-table thead .uas-name {
+    z-index: 5;
+    background: var(--uas-header);
+  }
+
+  .uas-table tbody tr:hover .uas-name {
+    background: #f8fafc;
+  }
+
+  .uas-table td.schedule-cell {
+    width: 105px;
+    min-width: 105px;
+    height: 54px;
+    user-select: none;
+    transition: background-color 0.12s;
+  }
+
+  .uas-table td.schedule-cell:hover {
+    background: var(--uas-header);
+  }
+
+  .uas-table td.schedule-cell button {
+    display: grid;
+    place-items: center;
+    width: calc(100% + 28px);
+    min-height: 54px;
+    margin: -10px -14px;
+    padding: 8px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+  }
+
+  .uas-table td.schedule-cell.has-async {
+    background: #f0fdf4;
+  }
+
+  .uas-table td.schedule-cell.has-async:hover {
+    background: #dcfce7;
+  }
+
+  .uas-badge {
+    display: inline-block;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 600;
+  }
+
+  .uas-status-async { background: #dcfce7; color: #166534; }
+
+  .uas-legend {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 12px;
+    color: var(--uas-muted);
+    font-size: 0.82rem;
+  }
+
+  .uas-dialog {
+    width: min(520px, calc(100% - 32px));
+    max-height: min(80vh, 680px);
+    padding: 0;
+    border: 1px solid var(--uas-border);
+    border-radius: 12px;
+    background: var(--uas-surface);
+    color: var(--uas-text);
+    box-shadow: 0 20px 60px rgba(15, 23, 42, 0.22);
+  }
+
+  .uas-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.48);
+  }
+
+  .uas-dialog-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 20px 22px;
+    border-bottom: 1px solid var(--uas-border);
+    background: var(--uas-header);
+  }
+
+  .uas-dialog-header p {
+    margin: 0 0 5px;
+    color: var(--uas-muted);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+
+  .uas-dialog-header h2 {
+    margin: 0;
+    color: #1e293b;
+    font-size: 1.15rem;
+  }
+
+  #uasDialogClose {
+    width: 34px;
+    height: 34px;
+    border: 1px solid var(--uas-border);
+    border-radius: 7px;
+    background: var(--uas-surface);
+    color: var(--uas-text);
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .uas-dialog-content {
+    max-height: 55vh;
+    overflow: auto;
+    padding: 18px 22px;
+  }
+
+  .uas-dialog-content p {
+    margin: 0;
+    color: var(--uas-muted);
+    font-size: 0.9rem;
+  }
+
+  .uas-detail-list {
+    display: grid;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .uas-detail-item {
+    padding: 14px;
+    border: 1px solid var(--uas-border);
+    border-left: 4px solid #22c55e;
+    border-radius: 8px;
+    background: #f8fafc;
+  }
+
+  .uas-detail-time {
+    margin-bottom: 6px;
+    color: var(--uas-primary);
+    font-size: 0.84rem;
+    font-weight: 700;
+  }
+
+  .uas-detail-text {
+    color: var(--uas-text);
+    font-size: 0.88rem;
+    line-height: 1.5;
+    white-space: pre-line;
+  }
+
+  @media (max-width: 760px) {
+    #user-async-schedules {
+      padding: 20px;
+    }
+
+    .uas-controls {
+      width: 100%;
+    }
+
+    .uas-upload-panel {
+      grid-template-columns: 1fr;
+      gap: 16px;
+    }
+
+    #uasUploadForm {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  (function () {
+    const totalMonths = 12;
+    const weeksPerMonth = 4;
+    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const monthSelect = document.getElementById('uasMonthFilter');
+    const monthsHeader = document.getElementById('uasMonths');
+    const weeksHeader = document.getElementById('uasWeeks');
+    const daysHeader = document.getElementById('uasDays');
+    const tableBody = document.getElementById('uasTableBody');
+    const facultyName = document.getElementById('uasFacultyName').textContent.trim();
+    const uploadForm = document.getElementById('uasUploadForm');
+    const workbookInput = document.getElementById('uasWorkbook');
+    const fileNameText = document.getElementById('uasFileName');
+    const uploadButton = document.getElementById('uasUploadBtn');
+    const uploadStatus = document.getElementById('uasUploadStatus');
+    const loadStatus = document.getElementById('uasLoadStatus');
+    const refreshButton = document.getElementById('uasRefreshBtn');
+    const detailsDialog = document.getElementById('uasDetailsDialog');
+    const dialogTitle = document.getElementById('uasDialogTitle');
+    const dialogContent = document.getElementById('uasDialogContent');
+    const MAX_WORKBOOK_BYTES = 10 * 1024 * 1024;
+    let schedules = [];
+
+    for (let month = 1; month <= totalMonths; month += 1) {
+      const option = document.createElement('option');
+      option.value = String(month);
+      option.textContent = `Month ${month}`;
+      monthSelect.appendChild(option);
+    }
+
+    function getActiveMonths() {
+      if (monthSelect.value === 'ALL') {
+        return Array.from({ length: totalMonths }, (_, index) => index + 1);
+      }
+      return [Number(monthSelect.value)];
+    }
+
+    function schedulesForDay(day) {
+      return schedules.filter(schedule => schedule.dayOfWeek === day);
+    }
+
+    function showScheduleDetails(month, week, day) {
+      const daySchedules = schedulesForDay(day);
+      dialogTitle.textContent = `Month ${month} · Week ${week} · ${day}`;
+      dialogContent.replaceChildren();
+
+      if (!daySchedules.length) {
+        const emptyMessage = document.createElement('p');
+        emptyMessage.textContent = `No async schedule entries for ${day}.`;
+        dialogContent.appendChild(emptyMessage);
+      } else {
+        const list = document.createElement('ul');
+        list.className = 'uas-detail-list';
+        daySchedules.forEach(schedule => {
+          const item = document.createElement('li');
+          item.className = 'uas-detail-item';
+
+          const time = document.createElement('div');
+          time.className = 'uas-detail-time';
+          time.textContent = `${schedule.startTime}–${schedule.endTime}`;
+
+          const text = document.createElement('div');
+          text.className = 'uas-detail-text';
+          text.textContent = schedule.scheduleText;
+
+          item.append(time, text);
+          list.appendChild(item);
+        });
+        dialogContent.appendChild(list);
+      }
+
+      detailsDialog.showModal();
+    }
+
+    function makeScheduleCell(month, week, day) {
+      const daySchedules = schedulesForDay(day);
+      const cell = document.createElement('td');
+      cell.className = 'schedule-cell';
+      if (daySchedules.length) cell.classList.add('has-async');
+
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.setAttribute('aria-label', `${facultyName}, Month ${month}, Week ${week}, ${day}: ${daySchedules.length} async entries`);
+
+      if (daySchedules.length) {
+        const badge = document.createElement('span');
+        badge.className = 'uas-badge uas-status-async';
+        badge.textContent = daySchedules.length === 1
+          ? 'Async'
+          : `${daySchedules.length} Async`;
+        button.appendChild(badge);
+      }
+
+      button.addEventListener('click', () => showScheduleDetails(month, week, day));
+      cell.appendChild(button);
+      return cell;
+    }
+
+    function renderTable() {
+      const activeMonths = getActiveMonths();
+      let monthMarkup = '<th class="uas-name"></th>';
+      let weekMarkup = '<th class="uas-name"></th>';
+      let dayMarkup = '<th class="uas-name">Faculty Name</th>';
+
+      activeMonths.forEach((month) => {
+        monthMarkup += `<th colspan="${weeksPerMonth * weekdays.length}">Month ${month}</th>`;
+        for (let week = 1; week <= weeksPerMonth; week += 1) {
+          weekMarkup += `<th colspan="${weekdays.length}">Week ${week}</th>`;
+          weekdays.forEach((day) => {
+            dayMarkup += `<th>${day}</th>`;
+          });
+        }
+      });
+
+      monthsHeader.innerHTML = monthMarkup;
+      weeksHeader.innerHTML = weekMarkup;
+      daysHeader.innerHTML = dayMarkup;
+      tableBody.replaceChildren();
+
+      const row = document.createElement('tr');
+      const nameCell = document.createElement('td');
+      nameCell.className = 'uas-name';
+      nameCell.textContent = facultyName;
+      row.appendChild(nameCell);
+
+      activeMonths.forEach((month) => {
+        for (let week = 1; week <= weeksPerMonth; week += 1) {
+          weekdays.forEach((day) => {
+            row.appendChild(makeScheduleCell(month, week, day));
+          });
+        }
+      });
+
+      tableBody.appendChild(row);
+    }
+
+    async function readJsonResponse(response) {
+      try {
+        return await response.json();
+      } catch (err) {
+        throw new Error('The server returned an invalid response.');
+      }
+    }
+
+    async function loadAsyncSchedules() {
+      refreshButton.disabled = true;
+      loadStatus.textContent = 'Loading your async schedules...';
+      loadStatus.classList.remove('error');
+
+      try {
+        const response = await fetch('/apiUser/myAsyncSchedules');
+        const result = await readJsonResponse(response);
+        if (!response.ok) {
+          throw new Error(result.error || `Schedule request failed with status ${response.status}.`);
+        }
+        if (!result || !Array.isArray(result.schedules)) {
+          throw new Error('The schedule response did not contain a schedules list.');
+        }
+        schedules = result.schedules;
+        renderTable();
+        loadStatus.textContent = schedules.length
+          ? `Loaded ${schedules.length} async ${schedules.length === 1 ? 'entry' : 'entries'}.`
+          : 'No async schedule imported yet.';
+      } catch (err) {
+        console.error('Unable to load async schedules:', err);
+        loadStatus.textContent = err.message || 'Unable to load your async schedule.';
+        loadStatus.classList.add('error');
+      } finally {
+        refreshButton.disabled = false;
+      }
+    }
+
+    workbookInput.addEventListener('change', () => {
+      const file = workbookInput.files && workbookInput.files[0];
+      uploadStatus.textContent = '';
+      uploadStatus.classList.remove('error', 'success');
+      fileNameText.textContent = file
+        ? `${file.name} (${(file.size / (1024 * 1024)).toFixed(2)} MB)`
+        : 'Maximum file size: 10 MB.';
+    });
+
+    uploadForm.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      const file = workbookInput.files && workbookInput.files[0];
+      uploadStatus.classList.remove('error', 'success');
+
+      if (!file) {
+        uploadStatus.textContent = 'Choose an .xlsx workbook first.';
+        uploadStatus.classList.add('error');
+        return;
+      }
+      if (!file.name.toLowerCase().endsWith('.xlsx')) {
+        uploadStatus.textContent = 'Upload an Excel workbook in .xlsx format.';
+        uploadStatus.classList.add('error');
+        return;
+      }
+      if (file.size > MAX_WORKBOOK_BYTES) {
+        uploadStatus.textContent = 'Excel workbooks must be 10 MB or smaller.';
+        uploadStatus.classList.add('error');
+        return;
+      }
+
+      uploadButton.disabled = true;
+      uploadStatus.textContent = 'Uploading and importing async entries...';
+
+      try {
+        const formData = new FormData();
+        formData.append('workbook', file);
+        const response = await fetch('/apiUser/uploadAsyncSchedule', {
+          method: 'POST',
+          body: formData
+        });
+        const result = await readJsonResponse(response);
+        if (!response.ok) {
+          throw new Error(result.error || `Upload failed with status ${response.status}.`);
+        }
+
+        uploadStatus.textContent = `Imported ${result.count} async ${result.count === 1 ? 'entry' : 'entries'}.`;
+        uploadStatus.classList.add('success');
+        workbookInput.value = '';
+        fileNameText.textContent = 'Maximum file size: 10 MB.';
+        await loadAsyncSchedules();
+      } catch (err) {
+        console.error('Unable to import async schedules:', err);
+        uploadStatus.textContent = err.message || 'Unable to import this workbook.';
+        uploadStatus.classList.add('error');
+      } finally {
+        uploadButton.disabled = false;
+      }
+    });
+
+    monthSelect.addEventListener('change', renderTable);
+    refreshButton.addEventListener('click', loadAsyncSchedules);
+    document.getElementById('uasDialogClose').addEventListener('click', () => detailsDialog.close());
+    detailsDialog.addEventListener('click', (event) => {
+      if (event.target === detailsDialog) detailsDialog.close();
+    });
+    renderTable();
+    loadAsyncSchedules();
+  })();
+</script>
