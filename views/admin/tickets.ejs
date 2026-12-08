@@ -403,15 +403,10 @@
 
 <script>
   (function () {
-    let ticketsData = [
-      { id: '# TN- 0123', subject: 'Requesting for', proof: 'schedule_request_0123.pdf', status: 'Resolved', notes: 'Submitted schedule adjustment proof for Week 2.' },
-      { id: '# TN- 4567', subject: 'STAT 2', proof: 'stat2_async_log.png', status: 'Resolved', notes: 'Verified asynchronous session documentation.' },
-      { id: '# TN- 8910', subject: 'GNED07', proof: 'gned07_attendance.pdf', status: 'Resolved', notes: 'Confirmed student completion log.' },
-      { id: '# TN- 1112', subject: 'INSY 55', proof: 'insy55_lab_proof.png', status: 'Pending', notes: 'Awaiting final department validation.' },
-      { id: '# TN- 1113', subject: 'INSY 55', proof: 'insy55_makeup_notes.pdf', status: 'Pending', notes: 'Makeup schedule attachment under review.' }
-    ];
-
+    let ticketsData = [];
     let activeFilter = 'All';
+    let isLoadingTickets = true;
+    let ticketLoadError = '';
 
     const statsGrid = document.getElementById('statsGrid');
     const ticketsTableBody = document.getElementById('ticketsTableBody');
@@ -422,10 +417,26 @@
     const modalFooter = document.getElementById('modalFooter');
     const modalCloseBtn = document.getElementById('modalCloseBtn');
 
+    function escapeHtml(value) {
+      return String(value == null ? '' : value)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function statusClass(status) {
+      const normalizedStatus = String(status).toLowerCase();
+      return normalizedStatus === 'resolved' || normalizedStatus === 'pending'
+        ? normalizedStatus
+        : '';
+    }
+
     function renderStats() {
       const total = ticketsData.length;
-      const resolvedCount = ticketsData.filter(t => t.status === 'Resolved').length;
-      const pendingCount = ticketsData.filter(t => t.status === 'Pending').length;
+      const resolvedCount = ticketsData.filter(t => String(t.status).toLowerCase() === 'resolved').length;
+      const pendingCount = ticketsData.filter(t => String(t.status).toLowerCase() === 'pending').length;
       const rate = total > 0 ? Math.round((resolvedCount / total) * 100) : 0;
 
       const cards = [
@@ -444,9 +455,21 @@
     }
 
     function renderTable() {
+      if (isLoadingTickets || ticketLoadError) {
+        const message = isLoadingTickets ? 'Loading tickets...' : ticketLoadError;
+        ticketsTableBody.innerHTML = `
+          <tr>
+            <td colspan="5" style="text-align:center; color:#6b726c; padding:28px;">
+              ${escapeHtml(message)}
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
       const filtered = activeFilter === 'All'
         ? ticketsData
-        : ticketsData.filter(t => t.status === activeFilter);
+        : ticketsData.filter(t => String(t.status).toLowerCase() === activeFilter.toLowerCase());
 
       if (filtered.length === 0) {
         ticketsTableBody.innerHTML = `
@@ -459,20 +482,21 @@
         return;
       }
 
-      ticketsTableBody.innerHTML = filtered.map((ticket, idx) => {
-        const statusClass = ticket.status.toLowerCase();
+      ticketsTableBody.innerHTML = filtered.map(ticket => {
+        const ticketId = escapeHtml(ticket.id);
+        const ticketStatus = escapeHtml(ticket.status);
         return `
           <tr>
-            <td class="ticket-id">${ticket.id}</td>
-            <td class="ticket-subject">${ticket.subject}</td>
+            <td class="ticket-id">${ticketId}</td>
+            <td class="ticket-subject">${escapeHtml(ticket.subject)}</td>
             <td>
-              <button type="button" class="proof-link" data-action="proof" data-id="${ticket.id}">View proof</button>
+              <button type="button" class="proof-link" data-action="proof" data-id="${ticketId}">View proof</button>
             </td>
             <td>
-              <span class="status-pill ${statusClass}">${ticket.status}</span>
+              <span class="status-pill ${statusClass(ticket.status)}">${ticketStatus}</span>
             </td>
             <td>
-              <button type="button" class="review-btn" data-action="review" data-id="${ticket.id}">Review</button>
+              <button type="button" class="review-btn" data-action="review" data-id="${ticketId}">Review</button>
             </td>
           </tr>
         `;
@@ -485,13 +509,13 @@
         : `Review Ticket — ${ticket.id}`;
 
       modalBody.innerHTML = `
-        <p><strong>Subject:</strong> ${ticket.subject}</p>
-        <p><strong>Current Status:</strong> <span class="status-pill ${ticket.status.toLowerCase()}">${ticket.status}</span></p>
-        <p><strong>Attachment:</strong> ${ticket.proof}</p>
-        <p><strong>Notes:</strong> ${ticket.notes}</p>
+        <p><strong>Subject:</strong> ${escapeHtml(ticket.subject)}</p>
+        <p><strong>Current Status:</strong> <span class="status-pill ${statusClass(ticket.status)}">${escapeHtml(ticket.status)}</span></p>
+        <p><strong>Attachment:</strong> ${escapeHtml(ticket.proof)}</p>
+        <p><strong>Submitted:</strong> ${escapeHtml(ticket.date || 'Not provided')}</p>
       `;
 
-      const nextStatus = ticket.status === 'Resolved' ? 'Pending' : 'Resolved';
+      const nextStatus = String(ticket.status).toLowerCase() === 'resolved' ? 'Pending' : 'Resolved';
       modalFooter.innerHTML = `
         <button type="button" class="btn-secondary" id="modalCancelBtn">Close</button>
         <button type="button" class="btn-primary-green" id="modalToggleStatusBtn">Mark as ${nextStatus}</button>
@@ -507,6 +531,35 @@
 
       modal.classList.add('open');
       modal.setAttribute('aria-hidden', 'false');
+    }
+
+    async function loadTickets() {
+      try {
+        const response = await fetch('/apiAuth/getTickets');
+        if (!response.ok) {
+          throw new Error(`Ticket request failed with status ${response.status}`);
+        }
+
+        const result = await response.json();
+        if (!result || !Array.isArray(result.tickets)) {
+          throw new Error('Ticket response did not contain a tickets array');
+        }
+
+        ticketsData = result.tickets.map(ticket => ({
+          id: String(ticket.id),
+          subject: ticket.ticket_subject,
+          proof: ticket.ticket_proof,
+          status: ticket.ticket_status,
+          date: ticket.ticket_date
+        }));
+        renderStats();
+      } catch (error) {
+        console.error('Unable to load tickets:', error);
+        ticketLoadError = 'Unable to load tickets. Please try again later.';
+      } finally {
+        isLoadingTickets = false;
+        renderTable();
+      }
     }
 
     function closeModal() {
@@ -536,7 +589,7 @@
       if (e.target === modal) closeModal();
     });
 
-    renderStats();
     renderTable();
+    loadTickets();
   })();
 </script>
