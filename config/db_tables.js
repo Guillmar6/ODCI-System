@@ -50,6 +50,7 @@ function tickets() {
     template(`
         CREATE TABLE IF NOT EXISTS "tickets"(
             id VARCHAR(255) UNIQUE NOT NULL,
+            ticket_name INT REFERENCES users(id) NOT NULL,
             ticket_subject VARCHAR(255) NOT NULL,
             ticket_proof VARCHAR(255) NOT NULL,
             ticket_status VARCHAR(255) NOT NULL,

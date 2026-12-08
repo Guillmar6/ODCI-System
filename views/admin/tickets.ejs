@@ -22,6 +22,7 @@
         <thead>
           <tr>
             <th>TICKET ID</th>
+            <th>NAME</th>
             <th>SUBJECT</th>
             <th>DATE</th>
             <th>PROOF</th>
@@ -494,7 +495,7 @@
         const message = isLoadingTickets ? 'Loading tickets...' : ticketLoadError;
         ticketsTableBody.innerHTML = `
           <tr>
-            <td colspan="6" style="text-align:center; color:#6b726c; padding:28px;">
+            <td colspan="7" style="text-align:center; color:#6b726c; padding:28px;">
               ${escapeHtml(message)}
             </td>
           </tr>
@@ -509,7 +510,7 @@
       if (filtered.length === 0) {
         ticketsTableBody.innerHTML = `
           <tr>
-            <td colspan="6" style="text-align:center; color:#6b726c; padding:28px;">
+            <td colspan="7" style="text-align:center; color:#6b726c; padding:28px;">
               No ${activeFilter.toLowerCase()} tickets found.
             </td>
           </tr>
@@ -523,6 +524,7 @@
         return `
           <tr>
             <td class="ticket-id">${ticketId}</td>
+            <td>${escapeHtml(ticket.name || 'Not provided')}</td>
             <td class="ticket-subject">${escapeHtml(ticket.subject)}</td>
             <td>${escapeHtml(ticket.date || 'Not provided')}</td>
             <td>
@@ -583,6 +585,7 @@
 
         ticketsData = result.tickets.map(ticket => ({
           id: String(ticket.id),
+          name: ticket.ticket_name,
           subject: ticket.ticket_subject,
           proof: ticket.ticket_proof,
           status: ticket.ticket_status,
