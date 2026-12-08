@@ -1,0 +1,542 @@
+<div id="tickets-page-container">
+  <div class="tickets-header">
+    <div class="breadcrumb">SUPER ADMIN / TICKETS</div>
+    <h1>Tickets</h1>
+    <p class="subtitle">Review support requests and track their resolution.</p>
+  </div>
+
+  <div class="stats-grid" id="statsGrid"></div>
+
+  <div class="ticket-panel">
+    <div class="panel-toolbar">
+      <h2>Ticket lists</h2>
+      <div class="filter-group" id="filterGroup">
+        <button type="button" class="filter-btn active" data-filter="All">All tickets</button>
+        <button type="button" class="filter-btn" data-filter="Resolved">Resolved</button>
+        <button type="button" class="filter-btn" data-filter="Pending">Pending</button>
+      </div>
+    </div>
+
+    <div class="table-responsive">
+      <table class="tickets-table">
+        <thead>
+          <tr>
+            <th>TICKET ID</th>
+            <th>SUBJECT</th>
+            <th>PROOF</th>
+            <th>STATUS</th>
+            <th>ACTION</th>
+          </tr>
+        </thead>
+        <tbody id="ticketsTableBody"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<!-- Lightweight Review / Proof Modal -->
+<div class="ticket-modal-backdrop" id="ticketModal" aria-hidden="true">
+  <div class="ticket-modal">
+    <div class="modal-header">
+      <h3 id="modalTitle">Ticket Details</h3>
+      <button type="button" class="modal-close" id="modalCloseBtn">&times;</button>
+    </div>
+    <div class="modal-body" id="modalBody"></div>
+    <div class="modal-footer" id="modalFooter"></div>
+  </div>
+</div>
+
+<style>
+  :root {
+    --tk-bg: #f6f7f4;
+    --tk-surface: #ffffff;
+    --tk-header-row: #eef1ea;
+    --tk-border: #e3e7de;
+    --tk-text: #1c241e;
+    --tk-muted: #6b726c;
+    --tk-green: #18794e;
+    --tk-green-soft: #e6f4ec;
+    --tk-green-border: #8ec9ab;
+    --tk-amber: #946200;
+    --tk-amber-soft: #fdf4dc;
+  }
+
+  #tickets-page-container * {
+    box-sizing: border-box;
+    font-family: system-ui, -apple-system, 'Inter', sans-serif;
+  }
+
+  #tickets-page-container {
+    background-color: var(--tk-bg);
+    color: var(--tk-text);
+    padding: 32px 48px;
+    min-height: 100vh;
+  }
+
+  /* Header */
+  .tickets-header {
+    margin-bottom: 24px;
+  }
+
+  .breadcrumb {
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    color: var(--tk-muted);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+
+  .tickets-header h1 {
+    margin: 0;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 2rem;
+    font-weight: 700;
+    color: #161c18;
+    line-height: 1.2;
+  }
+
+  .tickets-header .subtitle {
+    margin: 6px 0 0;
+    font-size: 0.92rem;
+    color: var(--tk-muted);
+  }
+
+  /* Summary Cards */
+  .stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(180px, 1fr));
+    gap: 16px;
+    margin-bottom: 24px;
+  }
+
+  .stat-card {
+    background: var(--tk-surface);
+    border: 1px solid var(--tk-border);
+    border-radius: 10px;
+    padding: 18px 20px;
+    box-shadow: 0 1px 3px rgba(22, 28, 24, 0.03);
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+  }
+
+  .stat-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 6px 14px rgba(22, 28, 24, 0.06);
+  }
+
+  .stat-label {
+    font-size: 0.8rem;
+    font-weight: 500;
+    color: var(--tk-muted);
+    margin-bottom: 10px;
+  }
+
+  .stat-value {
+    font-size: 1.75rem;
+    font-weight: 700;
+    color: var(--tk-green);
+    line-height: 1.1;
+  }
+
+  /* Main Table Card */
+  .ticket-panel {
+    background: var(--tk-surface);
+    border: 1px solid var(--tk-border);
+    border-radius: 10px;
+    box-shadow: 0 1px 3px rgba(22, 28, 24, 0.03);
+    overflow: hidden;
+  }
+
+  .panel-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 20px 24px;
+  }
+
+  .panel-toolbar h2 {
+    margin: 0;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 1.25rem;
+    font-weight: 700;
+    color: #161c18;
+  }
+
+  .filter-group {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  .filter-btn {
+    padding: 7px 14px;
+    font-size: 0.82rem;
+    font-weight: 500;
+    border-radius: 6px;
+    border: 1px solid #d5dbd0;
+    background: var(--tk-surface);
+    color: var(--tk-text);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .filter-btn:hover {
+    background: #f4f6f2;
+  }
+
+  .filter-btn.active {
+    background: var(--tk-green-soft);
+    border-color: var(--tk-green-border);
+    color: var(--tk-green);
+    font-weight: 600;
+  }
+
+  /* Table */
+  .table-responsive {
+    width: 100%;
+    overflow-x: auto;
+  }
+
+  .tickets-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 680px;
+  }
+
+  .tickets-table thead th {
+    background-color: var(--tk-header-row);
+    color: #5b635c;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    text-align: left;
+    padding: 13px 24px;
+    border-top: 1px solid var(--tk-border);
+    border-bottom: 1px solid var(--tk-border);
+  }
+
+  .tickets-table tbody td {
+    padding: 16px 24px;
+    font-size: 0.88rem;
+    color: var(--tk-text);
+    border-bottom: 1px solid #edf0ea;
+    vertical-align: middle;
+  }
+
+  .tickets-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .tickets-table tbody tr:hover {
+    background-color: #fafbf9;
+  }
+
+  .ticket-id {
+    color: var(--tk-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ticket-subject {
+    font-weight: 500;
+    color: #161c18;
+  }
+
+  .proof-link {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 0.86rem;
+    font-weight: 500;
+    color: var(--tk-green);
+    cursor: pointer;
+    text-decoration: none;
+  }
+
+  .proof-link:hover {
+    text-decoration: underline;
+  }
+
+  .status-pill {
+    display: inline-block;
+    padding: 4px 10px;
+    border-radius: 5px;
+    font-size: 0.76rem;
+    font-weight: 600;
+  }
+
+  .status-pill.resolved {
+    background-color: var(--tk-green-soft);
+    color: var(--tk-green);
+  }
+
+  .status-pill.pending {
+    background-color: var(--tk-amber-soft);
+    color: var(--tk-amber);
+  }
+
+  .review-btn {
+    padding: 6px 16px;
+    font-size: 0.82rem;
+    font-weight: 500;
+    color: var(--tk-green);
+    background: var(--tk-surface);
+    border: 1px solid #b9d9c8;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .review-btn:hover {
+    background: var(--tk-green-soft);
+    border-color: var(--tk-green);
+  }
+
+  /* Modal */
+  .ticket-modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(16, 24, 19, 0.45);
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    z-index: 1000;
+  }
+
+  .ticket-modal-backdrop.open {
+    display: flex;
+  }
+
+  .ticket-modal {
+    background: var(--tk-surface);
+    border: 1px solid var(--tk-border);
+    border-radius: 12px;
+    width: 100%;
+    max-width: 460px;
+    box-shadow: 0 16px 36px rgba(16, 24, 19, 0.18);
+    overflow: hidden;
+  }
+
+  .modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--tk-border);
+  }
+
+  .modal-header h3 {
+    margin: 0;
+    font-size: 1.05rem;
+    font-weight: 700;
+  }
+
+  .modal-close {
+    background: none;
+    border: none;
+    font-size: 1.4rem;
+    line-height: 1;
+    color: var(--tk-muted);
+    cursor: pointer;
+  }
+
+  .modal-body {
+    padding: 18px 20px;
+    font-size: 0.9rem;
+    line-height: 1.55;
+    color: var(--tk-text);
+  }
+
+  .modal-body p {
+    margin: 0 0 10px;
+  }
+
+  .modal-footer {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    padding: 14px 20px;
+    background: #f9faf8;
+    border-top: 1px solid var(--tk-border);
+  }
+
+  .btn-secondary {
+    padding: 8px 14px;
+    border-radius: 6px;
+    border: 1px solid #d5dbd0;
+    background: var(--tk-surface);
+    color: var(--tk-text);
+    font-size: 0.84rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .btn-primary-green {
+    padding: 8px 16px;
+    border-radius: 6px;
+    border: none;
+    background: var(--tk-green);
+    color: #ffffff;
+    font-size: 0.84rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  @media (max-width: 900px) {
+    #tickets-page-container {
+      padding: 20px;
+    }
+    .stats-grid {
+      grid-template-columns: repeat(2, 1fr);
+    }
+  }
+
+  @media (max-width: 520px) {
+    .stats-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<script>
+  (function () {
+    let ticketsData = [
+      { id: '# TN- 0123', subject: 'Requesting for', proof: 'schedule_request_0123.pdf', status: 'Resolved', notes: 'Submitted schedule adjustment proof for Week 2.' },
+      { id: '# TN- 4567', subject: 'STAT 2', proof: 'stat2_async_log.png', status: 'Resolved', notes: 'Verified asynchronous session documentation.' },
+      { id: '# TN- 8910', subject: 'GNED07', proof: 'gned07_attendance.pdf', status: 'Resolved', notes: 'Confirmed student completion log.' },
+      { id: '# TN- 1112', subject: 'INSY 55', proof: 'insy55_lab_proof.png', status: 'Pending', notes: 'Awaiting final department validation.' },
+      { id: '# TN- 1113', subject: 'INSY 55', proof: 'insy55_makeup_notes.pdf', status: 'Pending', notes: 'Makeup schedule attachment under review.' }
+    ];
+
+    let activeFilter = 'All';
+
+    const statsGrid = document.getElementById('statsGrid');
+    const ticketsTableBody = document.getElementById('ticketsTableBody');
+    const filterGroup = document.getElementById('filterGroup');
+    const modal = document.getElementById('ticketModal');
+    const modalTitle = document.getElementById('modalTitle');
+    const modalBody = document.getElementById('modalBody');
+    const modalFooter = document.getElementById('modalFooter');
+    const modalCloseBtn = document.getElementById('modalCloseBtn');
+
+    function renderStats() {
+      const total = ticketsData.length;
+      const resolvedCount = ticketsData.filter(t => t.status === 'Resolved').length;
+      const pendingCount = ticketsData.filter(t => t.status === 'Pending').length;
+      const rate = total > 0 ? Math.round((resolvedCount / total) * 100) : 0;
+
+      const cards = [
+        { label: 'Total no of tickets submitted this week', value: total },
+        { label: 'Ticket resolution rate this week', value: `${rate}%` },
+        { label: 'Resolved', value: resolvedCount },
+        { label: 'Pending', value: pendingCount }
+      ];
+
+      statsGrid.innerHTML = cards.map(card => `
+        <div class="stat-card">
+          <div class="stat-label">${card.label}</div>
+          <div class="stat-value">${card.value}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderTable() {
+      const filtered = activeFilter === 'All'
+        ? ticketsData
+        : ticketsData.filter(t => t.status === activeFilter);
+
+      if (filtered.length === 0) {
+        ticketsTableBody.innerHTML = `
+          <tr>
+            <td colspan="5" style="text-align:center; color:#6b726c; padding:28px;">
+              No ${activeFilter.toLowerCase()} tickets found.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      ticketsTableBody.innerHTML = filtered.map((ticket, idx) => {
+        const statusClass = ticket.status.toLowerCase();
+        return `
+          <tr>
+            <td class="ticket-id">${ticket.id}</td>
+            <td class="ticket-subject">${ticket.subject}</td>
+            <td>
+              <button type="button" class="proof-link" data-action="proof" data-id="${ticket.id}">View proof</button>
+            </td>
+            <td>
+              <span class="status-pill ${statusClass}">${ticket.status}</span>
+            </td>
+            <td>
+              <button type="button" class="review-btn" data-action="review" data-id="${ticket.id}">Review</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function openModal(ticket, mode) {
+      modalTitle.textContent = mode === 'proof'
+        ? `Proof — ${ticket.id}`
+        : `Review Ticket — ${ticket.id}`;
+
+      modalBody.innerHTML = `
+        <p><strong>Subject:</strong> ${ticket.subject}</p>
+        <p><strong>Current Status:</strong> <span class="status-pill ${ticket.status.toLowerCase()}">${ticket.status}</span></p>
+        <p><strong>Attachment:</strong> ${ticket.proof}</p>
+        <p><strong>Notes:</strong> ${ticket.notes}</p>
+      `;
+
+      const nextStatus = ticket.status === 'Resolved' ? 'Pending' : 'Resolved';
+      modalFooter.innerHTML = `
+        <button type="button" class="btn-secondary" id="modalCancelBtn">Close</button>
+        <button type="button" class="btn-primary-green" id="modalToggleStatusBtn">Mark as ${nextStatus}</button>
+      `;
+
+      document.getElementById('modalCancelBtn').addEventListener('click', closeModal);
+      document.getElementById('modalToggleStatusBtn').addEventListener('click', () => {
+        ticket.status = nextStatus;
+        closeModal();
+        renderStats();
+        renderTable();
+      });
+
+      modal.classList.add('open');
+      modal.setAttribute('aria-hidden', 'false');
+    }
+
+    function closeModal() {
+      modal.classList.remove('open');
+      modal.setAttribute('aria-hidden', 'true');
+    }
+
+    filterGroup.addEventListener('click', (e) => {
+      const btn = e.target.closest('.filter-btn');
+      if (!btn) return;
+      activeFilter = btn.dataset.filter;
+      filterGroup.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderTable();
+    });
+
+    ticketsTableBody.addEventListener('click', (e) => {
+      const actionBtn = e.target.closest('[data-action]');
+      if (!actionBtn) return;
+      const ticket = ticketsData.find(t => t.id === actionBtn.dataset.id);
+      if (!ticket) return;
+      openModal(ticket, actionBtn.dataset.action);
+    });
+
+    modalCloseBtn.addEventListener('click', closeModal);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeModal();
+    });
+
+    renderStats();
+    renderTable();
+  })();
+</script>
