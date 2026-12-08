@@ -328,6 +328,9 @@
   }
 
   .ticket-modal {
+    display: flex;
+    max-height: calc(100vh - 32px);
+    flex-direction: column;
     background: var(--tk-surface);
     border: 1px solid var(--tk-border);
     border-radius: 12px;
@@ -361,6 +364,8 @@
   }
 
   .modal-body {
+    min-height: 0;
+    overflow-y: auto;
     padding: 18px 20px;
     font-size: 0.9rem;
     line-height: 1.55;
@@ -369,6 +374,71 @@
 
   .modal-body p {
     margin: 0 0 10px;
+  }
+
+  .ticket-details {
+    margin: -4px 0 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--tk-border);
+    border-radius: 6px;
+    background: #f8fafc;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .ticket-reply-editor {
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--tk-border);
+  }
+
+  .ticket-reply-editor label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 0.84rem;
+    font-weight: 600;
+  }
+
+  .ticket-reply-editor textarea {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 100px;
+    padding: 10px 12px;
+    border: 1px solid var(--tk-border);
+    border-radius: 7px;
+    color: var(--tk-text);
+    font: inherit;
+    font-size: 0.86rem;
+    resize: vertical;
+  }
+
+  .ticket-reply-help,
+  .ticket-reply-status,
+  .ticket-action-status {
+    margin: 6px 0 0;
+    color: var(--tk-muted);
+    font-size: 0.78rem;
+  }
+
+  .ticket-reply-status.error,
+  .ticket-action-status.error {
+    color: #b42318;
+  }
+
+  .ticket-reply-status.success {
+    color: var(--tk-green);
+  }
+
+  .ticket-reply-actions {
+    display: flex;
+    justify-content: flex-end;
+    margin-top: 8px;
+  }
+
+  .ticket-reply-actions button:disabled,
+  .btn-primary-green:disabled {
+    cursor: wait;
+    opacity: 0.65;
   }
 
   .modal-footer {
@@ -571,34 +641,134 @@
       }).join('');
     }
 
+    async function saveTicketReply(ticket, button) {
+      const replyInput = document.getElementById('ticketReplyInput');
+      const replyStatus = document.getElementById('ticketReplyStatus');
+      const message = replyInput.value.trim();
+      replyStatus.classList.remove('error', 'success');
+      if (!message) {
+        replyStatus.textContent = 'Enter a reply message.';
+        replyStatus.classList.add('error');
+        replyInput.focus();
+        return;
+      }
+
+      button.disabled = true;
+      replyInput.disabled = true;
+      replyStatus.textContent = 'Saving reply...';
+      replyStatus.classList.remove('error', 'success');
+
+      try {
+        const response = await fetch('/apiAuth/replyTicket', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticketId: ticket.id, message })
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || `Unable to save reply (status ${response.status}).`);
+        }
+        if (!result || !result.ticket || typeof result.ticket.feedback !== 'string') {
+          throw new Error('The reply response is invalid.');
+        }
+
+        ticket.feedback = result.ticket.feedback;
+        button.textContent = 'Update reply';
+        replyStatus.textContent = 'Reply saved and visible to the ticket owner.';
+        replyStatus.classList.add('success');
+      } catch (error) {
+        console.error('Unable to save ticket reply:', error);
+        replyStatus.textContent = error.message || 'Unable to save the reply.';
+        replyStatus.classList.add('error');
+      } finally {
+        button.disabled = false;
+        replyInput.disabled = false;
+      }
+    }
+
+    async function updateTicketStatus(ticket, status, button) {
+      const actionStatus = document.getElementById('ticketActionStatus');
+      button.disabled = true;
+      actionStatus.textContent = status === 'Resolved' ? 'Marking ticket as resolved...' : 'Reopening ticket...';
+      actionStatus.classList.remove('error');
+
+      try {
+        const response = await fetch('/apiAuth/updateTicketStatus', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticketId: ticket.id, status })
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || `Unable to update ticket (status ${response.status}).`);
+        }
+        if (!result || !result.ticket || result.ticket.status !== status) {
+          throw new Error('The ticket status response is invalid.');
+        }
+
+        ticket.status = result.ticket.status;
+        closeModal();
+        renderStats();
+        renderTable();
+      } catch (error) {
+        console.error('Unable to update ticket status:', error);
+        actionStatus.textContent = error.message || 'Unable to update the ticket status.';
+        actionStatus.classList.add('error');
+      } finally {
+        button.disabled = false;
+      }
+    }
+
     function openModal(ticket, mode) {
       modalTitle.textContent = mode === 'proof'
         ? `Proof — ${ticket.id}`
         : `Review Ticket — ${ticket.id}`;
+      const detailsMarkup = mode === 'proof'
+        ? ''
+        : `<p><strong>Details:</strong></p><div class="ticket-details">${escapeHtml(ticket.details || 'No details provided.')}</div>`;
+      const replyMarkup = mode === 'proof'
+        ? ''
+        : `
+          <section class="ticket-reply-editor">
+            <label for="ticketReplyInput">Admin reply / latest feedback</label>
+            <textarea id="ticketReplyInput" maxlength="2000" placeholder="Write a message for the ticket owner...">${escapeHtml(ticket.feedback || '')}</textarea>
+            <p class="ticket-reply-help">The ticket owner can see this message. Saving replaces any previous feedback.</p>
+            <p class="ticket-reply-status" id="ticketReplyStatus" role="status" aria-live="polite"></p>
+            <div class="ticket-reply-actions">
+              <button type="button" class="btn-primary-green" id="ticketReplyButton">${ticket.feedback ? 'Update reply' : 'Send reply'}</button>
+            </div>
+            <p class="ticket-action-status" id="ticketActionStatus" role="status" aria-live="polite"></p>
+          </section>
+        `;
 
       modalBody.innerHTML = `
         <p><strong>Subject:</strong> ${escapeHtml(ticket.subject)}</p>
+        ${detailsMarkup}
         <p><strong>Current Status:</strong> <span class="status-pill ${statusClass(ticket.status)}">${escapeHtml(ticket.status)}</span></p>
         <p><strong>Attachment:</strong> ${escapeHtml(ticket.proof)}</p>
         <p><strong>Submitted:</strong> ${escapeHtml(ticket.date || 'Not provided')}</p>
+        ${replyMarkup}
       `;
 
+      const isReview = mode === 'review';
       const isWithdrawn = String(ticket.status).toLowerCase() === 'withdrawn';
       const nextStatus = String(ticket.status).toLowerCase() === 'resolved' ? 'Pending' : 'Resolved';
       modalFooter.innerHTML = `
         <button type="button" class="btn-secondary" id="modalCancelBtn">Close</button>
-        ${isWithdrawn ? '' : `<button type="button" class="btn-primary-green" id="modalToggleStatusBtn">Mark as ${nextStatus}</button>`}
+        ${isReview && !isWithdrawn
+          ? `<button type="button" class="btn-primary-green" id="modalToggleStatusBtn">Mark as ${nextStatus}</button>`
+          : ''}
       `;
 
       document.getElementById('modalCancelBtn').addEventListener('click', closeModal);
+      const replyButton = document.getElementById('ticketReplyButton');
+      if (replyButton) {
+        replyButton.addEventListener('click', () => saveTicketReply(ticket, replyButton));
+      }
+
       const toggleStatusBtn = document.getElementById('modalToggleStatusBtn');
       if (toggleStatusBtn) {
-        toggleStatusBtn.addEventListener('click', () => {
-          ticket.status = nextStatus;
-          closeModal();
-          renderStats();
-          renderTable();
-        });
+        toggleStatusBtn.addEventListener('click', () => updateTicketStatus(ticket, nextStatus, toggleStatusBtn));
       }
 
       modal.classList.add('open');
@@ -621,6 +791,8 @@
           id: String(ticket.id),
           name: ticket.ticket_name,
           subject: ticket.ticket_subject,
+          details: ticket.ticket_details || '',
+          feedback: ticket.ticket_feedback || '',
           proof: ticket.ticket_proof,
           status: ticket.ticket_status,
           date: ticket.ticket_date

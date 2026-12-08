@@ -55,6 +55,7 @@ function tickets() {
             ticket_details TEXT NOT NULL,
             ticket_proof TEXT NOT NULL,
             ticket_status VARCHAR(255) NOT NULL,
+            ticket_feedback TEXT,
             ticket_date DATE DEFAULT CURRENT_DATE
         );
 
@@ -63,6 +64,9 @@ function tickets() {
 
         ALTER TABLE tickets
         ALTER COLUMN ticket_proof TYPE TEXT;
+
+        ALTER TABLE tickets
+        ADD COLUMN IF NOT EXISTS ticket_feedback TEXT;
     `);
 }
 

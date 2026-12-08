@@ -203,6 +203,7 @@ userTicketsRouter.get('/myTickets', async function(req, res, next) {
                    ticket_subject AS subject,
                    ticket_details AS details,
                    ticket_proof AS "proofName",
+                   ticket_feedback AS feedback,
                    ticket_status AS status,
                    TO_CHAR(ticket_date, 'YYYY-MM-DD') AS "createdAt"
             FROM tickets
@@ -988,7 +989,9 @@ router.get('/getTickets', async function(req, res, next) {
             SELECT tickets.id,
                    users.faculty_name AS ticket_name,
                    tickets.ticket_subject,
+                   tickets.ticket_details,
                    tickets.ticket_proof,
+                   tickets.ticket_feedback,
                    tickets.ticket_status,
                    TO_CHAR(tickets.ticket_date, 'YYYY-MM-DD') AS ticket_date
             FROM tickets
@@ -997,6 +1000,68 @@ router.get('/getTickets', async function(req, res, next) {
         res.status(200).json({tickets: result.rows});
     } catch(err) {
         console.error(err);
+    }
+});
+
+router.post('/replyTicket', async function(req, res) {
+    const body = req.body || {};
+    const ticketId = typeof body.ticketId === 'string' ? body.ticketId.trim() : '';
+    const message = typeof body.message === 'string' ? body.message.trim() : '';
+    if (!ticketId || ticketId.length > 255) {
+        return res.status(400).json({ error: 'The ticket identifier is invalid.' });
+    }
+    if (!message || message.length > 2000) {
+        return res.status(400).json({ error: 'Enter a reply of 1 to 2000 characters.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            UPDATE tickets
+            SET ticket_feedback = $2
+            WHERE id = $1
+            RETURNING id, ticket_feedback AS feedback
+        `, [ticketId, message]);
+        if (!result.rowCount) {
+            return res.status(404).json({ error: 'Ticket not found.' });
+        }
+        res.status(200).json({ ticket: result.rows[0] });
+    } catch (err) {
+        console.error('Unable to save ticket reply:', err);
+        res.status(500).json({ error: 'Unable to save the ticket reply.' });
+    }
+});
+
+router.post('/updateTicketStatus', async function(req, res) {
+    const body = req.body || {};
+    const ticketId = typeof body.ticketId === 'string' ? body.ticketId.trim() : '';
+    const status = body.status;
+    if (!ticketId || ticketId.length > 255) {
+        return res.status(400).json({ error: 'The ticket identifier is invalid.' });
+    }
+    if (status !== 'Pending' && status !== 'Resolved') {
+        return res.status(400).json({ error: 'Choose a valid ticket status.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            UPDATE tickets
+            SET ticket_status = $2
+            WHERE id = $1
+              AND ticket_status IN ('Pending', 'Resolved')
+            RETURNING id, ticket_status AS status
+        `, [ticketId, status]);
+        if (result.rowCount) {
+            return res.status(200).json({ ticket: result.rows[0] });
+        }
+
+        const existing = await pool.query('SELECT id FROM tickets WHERE id = $1', [ticketId]);
+        if (!existing.rowCount) {
+            return res.status(404).json({ error: 'Ticket not found.' });
+        }
+        return res.status(409).json({ error: 'Withdrawn tickets cannot be updated.' });
+    } catch (err) {
+        console.error('Unable to update ticket status:', err);
+        res.status(500).json({ error: 'Unable to update the ticket status.' });
     }
 });
 
