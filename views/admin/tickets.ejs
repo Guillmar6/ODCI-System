@@ -23,6 +23,7 @@
           <tr>
             <th>TICKET ID</th>
             <th>SUBJECT</th>
+            <th>DATE</th>
             <th>PROOF</th>
             <th>STATUS</th>
             <th>ACTION</th>
@@ -433,14 +434,48 @@
         : '';
     }
 
+    function wasSubmittedThisWeek(ticketDate) {
+      const dateParts = String(ticketDate || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!dateParts) return false;
+
+      const ticketYear = Number(dateParts[1]);
+      const ticketMonth = Number(dateParts[2]);
+      const ticketDay = Number(dateParts[3]);
+      const ticketDateValue = Date.UTC(ticketYear, ticketMonth - 1, ticketDay);
+      const parsedTicketDate = new Date(ticketDateValue);
+      if (
+        parsedTicketDate.getUTCFullYear() !== ticketYear ||
+        parsedTicketDate.getUTCMonth() !== ticketMonth - 1 ||
+        parsedTicketDate.getUTCDate() !== ticketDay
+      ) {
+        return false;
+      }
+
+      const today = new Date();
+      const todayDate = new Date(today.getFullYear(), today.getMonth(), today.getDate());
+      const daysSinceMonday = (todayDate.getDay() + 6) % 7;
+      const weekStartDate = new Date(todayDate);
+      weekStartDate.setDate(weekStartDate.getDate() - daysSinceMonday);
+
+      const weekStart = Date.UTC(
+        weekStartDate.getFullYear(),
+        weekStartDate.getMonth(),
+        weekStartDate.getDate()
+      );
+      const weekEnd = weekStart + 7 * 24 * 60 * 60 * 1000;
+
+      return ticketDateValue >= weekStart && ticketDateValue < weekEnd;
+    }
+
     function renderStats() {
       const total = ticketsData.length;
+      const ticketsThisWeek = ticketsData.filter(t => wasSubmittedThisWeek(t.date)).length;
       const resolvedCount = ticketsData.filter(t => String(t.status).toLowerCase() === 'resolved').length;
       const pendingCount = ticketsData.filter(t => String(t.status).toLowerCase() === 'pending').length;
       const rate = total > 0 ? Math.round((resolvedCount / total) * 100) : 0;
 
       const cards = [
-        { label: 'Total no of tickets submitted this week', value: total },
+        { label: 'Total no of tickets submitted this week', value: ticketsThisWeek },
         { label: 'Ticket resolution rate this week', value: `${rate}%` },
         { label: 'Resolved', value: resolvedCount },
         { label: 'Pending', value: pendingCount }
@@ -459,7 +494,7 @@
         const message = isLoadingTickets ? 'Loading tickets...' : ticketLoadError;
         ticketsTableBody.innerHTML = `
           <tr>
-            <td colspan="5" style="text-align:center; color:#6b726c; padding:28px;">
+            <td colspan="6" style="text-align:center; color:#6b726c; padding:28px;">
               ${escapeHtml(message)}
             </td>
           </tr>
@@ -474,7 +509,7 @@
       if (filtered.length === 0) {
         ticketsTableBody.innerHTML = `
           <tr>
-            <td colspan="5" style="text-align:center; color:#6b726c; padding:28px;">
+            <td colspan="6" style="text-align:center; color:#6b726c; padding:28px;">
               No ${activeFilter.toLowerCase()} tickets found.
             </td>
           </tr>
@@ -489,6 +524,7 @@
           <tr>
             <td class="ticket-id">${ticketId}</td>
             <td class="ticket-subject">${escapeHtml(ticket.subject)}</td>
+            <td>${escapeHtml(ticket.date || 'Not provided')}</td>
             <td>
               <button type="button" class="proof-link" data-action="proof" data-id="${ticketId}">View proof</button>
             </td>

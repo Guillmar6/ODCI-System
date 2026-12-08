@@ -146,7 +146,8 @@ router.get('/getDepartments', async function(req, res, next) {
 router.get('/getTickets', async function(req, res, next) {
     try {
         const result = await pool.query(`
-            SELECT * FROM tickets
+            SELECT *, TO_CHAR(ticket_date, 'YYYY-MM-DD') AS ticket_date
+            FROM tickets
         `);
         res.status(200).json({tickets: result.rows});
     } catch(err) {
