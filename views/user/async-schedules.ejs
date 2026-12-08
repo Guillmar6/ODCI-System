@@ -2,10 +2,12 @@
   <div class="uas-main">
     <div class="uas-title">
       <h1>Async Schedules</h1>
-      <p>Manage your weekly schedule.</p>
+      <p>View the async schedule imported from your Excel timetable by year and calendar date.</p>
     </div>
 
     <div class="uas-controls">
+      <label for="uasYearFilter">Year</label>
+      <select id="uasYearFilter" aria-label="Schedule year" disabled></select>
       <label for="uasMonthFilter">Month</label>
       <select id="uasMonthFilter">
         <option value="ALL">All Months (1–12)</option>
@@ -21,7 +23,7 @@
   <section class="uas-upload-panel" aria-labelledby="uasUploadTitle">
     <div>
       <h2 id="uasUploadTitle">Upload your Excel timetable</h2>
-      <p>Only schedule blocks labeled “(Async)” will be imported. A successful upload replaces your previous async entries.</p>
+      <p>Only schedule blocks labeled “(Async)” are imported. Put the year in the workbook’s Year and Section field: a calendar year limits the schedule to that year, while an academic-year range applies to both years. If no year is listed, the schedule applies to the upload year. A successful upload replaces your previous async entries.</p>
       <a class="uas-sample-link" href="/samples/async-schedule-sample.xlsx" download>Download the sample workbook</a>
     </div>
     <form id="uasUploadForm">
@@ -40,7 +42,6 @@
       <table class="uas-table">
         <thead>
           <tr id="uasMonths"></tr>
-          <tr id="uasWeeks"></tr>
           <tr id="uasDays"></tr>
         </thead>
         <tbody id="uasTableBody"></tbody>
@@ -322,8 +323,22 @@
   }
 
   #uasMonths th { top: 0; height: 38px; }
-  #uasWeeks th { top: 38px; height: 36px; }
-  #uasDays th { top: 74px; height: 40px; }
+  #uasDays th { top: 38px; height: 44px; }
+
+  .uas-date-number,
+  .uas-weekday {
+    display: block;
+  }
+
+  .uas-date-number {
+    font-weight: 700;
+  }
+
+  .uas-weekday {
+    margin-top: 2px;
+    color: var(--uas-muted);
+    font-size: 0.68rem;
+  }
 
   .uas-table .uas-name {
     position: sticky;
@@ -377,6 +392,11 @@
 
   .uas-table td.schedule-cell.has-async:hover {
     background: #dcfce7;
+  }
+
+  .uas-table td.schedule-cell.is-empty button {
+    color: #94a3b8;
+    cursor: pointer;
   }
 
   .uas-badge {
@@ -515,11 +535,15 @@
 <script>
   (function () {
     const totalMonths = 12;
-    const weeksPerMonth = 4;
-    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const monthNames = [
+      'January', 'February', 'March', 'April', 'May', 'June',
+      'July', 'August', 'September', 'October', 'November', 'December'
+    ];
+    const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const shortWeekdays = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const yearSelect = document.getElementById('uasYearFilter');
     const monthSelect = document.getElementById('uasMonthFilter');
     const monthsHeader = document.getElementById('uasMonths');
-    const weeksHeader = document.getElementById('uasWeeks');
     const daysHeader = document.getElementById('uasDays');
     const tableBody = document.getElementById('uasTableBody');
     const facultyName = document.getElementById('uasFacultyName').textContent.trim();
@@ -534,12 +558,14 @@
     const dialogTitle = document.getElementById('uasDialogTitle');
     const dialogContent = document.getElementById('uasDialogContent');
     const MAX_WORKBOOK_BYTES = 10 * 1024 * 1024;
+    const currentYear = new Date().getFullYear();
     let schedules = [];
+    let selectedYear = currentYear;
 
     for (let month = 1; month <= totalMonths; month += 1) {
       const option = document.createElement('option');
       option.value = String(month);
-      option.textContent = `Month ${month}`;
+      option.textContent = monthNames[month - 1];
       monthSelect.appendChild(option);
     }
 
@@ -550,18 +576,64 @@
       return [Number(monthSelect.value)];
     }
 
-    function schedulesForDay(day) {
-      return schedules.filter(schedule => schedule.dayOfWeek === day);
+    function populateYearFilter() {
+      const availableYears = Array.from(new Set(
+        schedules
+          .map(schedule => Number(schedule.scheduleYear))
+          .filter(Number.isSafeInteger)
+      )).sort((left, right) => right - left);
+      const years = availableYears.length ? availableYears : [currentYear];
+      const previousYear = Number(yearSelect.value) || selectedYear;
+      selectedYear = years.includes(previousYear)
+        ? previousYear
+        : years.includes(currentYear)
+          ? currentYear
+          : years[0];
+
+      yearSelect.replaceChildren();
+      years.forEach(year => {
+        const option = document.createElement('option');
+        option.value = String(year);
+        option.textContent = String(year);
+        yearSelect.appendChild(option);
+      });
+      yearSelect.value = String(selectedYear);
+      yearSelect.disabled = availableYears.length === 0;
     }
 
-    function showScheduleDetails(month, week, day) {
-      const daySchedules = schedulesForDay(day);
-      dialogTitle.textContent = `Month ${month} · Week ${week} · ${day}`;
+    function getActiveDates() {
+      const dates = [];
+      getActiveMonths().forEach(month => {
+        const daysInMonth = new Date(Date.UTC(selectedYear, month, 0)).getUTCDate();
+        for (let day = 1; day <= daysInMonth; day += 1) {
+          const weekdayIndex = new Date(Date.UTC(selectedYear, month - 1, day)).getUTCDay();
+          dates.push({
+            activityDate: `${selectedYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+            month,
+            day,
+            dayOfWeek: weekdays[weekdayIndex],
+            weekdayShort: shortWeekdays[weekdayIndex]
+          });
+        }
+      });
+      return dates;
+    }
+
+    function schedulesForDate(date) {
+      return schedules.filter(schedule =>
+        Number(schedule.scheduleYear) === selectedYear &&
+        schedule.dayOfWeek === date.dayOfWeek
+      );
+    }
+
+    function showScheduleDetails(date) {
+      const daySchedules = schedulesForDate(date);
+      dialogTitle.textContent = `${date.dayOfWeek}, ${date.activityDate}`;
       dialogContent.replaceChildren();
 
       if (!daySchedules.length) {
         const emptyMessage = document.createElement('p');
-        emptyMessage.textContent = `No async schedule entries for ${day}.`;
+        emptyMessage.textContent = `No async schedule entries for ${date.dayOfWeek} in ${selectedYear}.`;
         dialogContent.appendChild(emptyMessage);
       } else {
         const list = document.createElement('ul');
@@ -587,15 +659,19 @@
       detailsDialog.showModal();
     }
 
-    function makeScheduleCell(month, week, day) {
-      const daySchedules = schedulesForDay(day);
+    function makeScheduleCell(date) {
+      const daySchedules = schedulesForDate(date);
       const cell = document.createElement('td');
       cell.className = 'schedule-cell';
       if (daySchedules.length) cell.classList.add('has-async');
+      else cell.classList.add('is-empty');
 
       const button = document.createElement('button');
       button.type = 'button';
-      button.setAttribute('aria-label', `${facultyName}, Month ${month}, Week ${week}, ${day}: ${daySchedules.length} async entries`);
+      button.setAttribute(
+        'aria-label',
+        `${facultyName}, ${date.activityDate} ${date.dayOfWeek}: ${daySchedules.length} async entries`
+      );
 
       if (daySchedules.length) {
         const badge = document.createElement('span');
@@ -604,31 +680,35 @@
           ? 'Async'
           : `${daySchedules.length} Async`;
         button.appendChild(badge);
+      } else {
+        button.textContent = '—';
       }
 
-      button.addEventListener('click', () => showScheduleDetails(month, week, day));
+      button.addEventListener('click', () => showScheduleDetails(date));
       cell.appendChild(button);
       return cell;
     }
 
     function renderTable() {
-      const activeMonths = getActiveMonths();
+      const activeDates = getActiveDates();
       let monthMarkup = '<th class="uas-name"></th>';
-      let weekMarkup = '<th class="uas-name"></th>';
       let dayMarkup = '<th class="uas-name">Faculty Name</th>';
 
-      activeMonths.forEach((month) => {
-        monthMarkup += `<th colspan="${weeksPerMonth * weekdays.length}">Month ${month}</th>`;
-        for (let week = 1; week <= weeksPerMonth; week += 1) {
-          weekMarkup += `<th colspan="${weekdays.length}">Week ${week}</th>`;
-          weekdays.forEach((day) => {
-            dayMarkup += `<th>${day}</th>`;
-          });
+      for (let index = 0; index < activeDates.length;) {
+        const month = activeDates[index].month;
+        let nextMonthIndex = index + 1;
+        while (nextMonthIndex < activeDates.length && activeDates[nextMonthIndex].month === month) {
+          nextMonthIndex += 1;
         }
+        monthMarkup += `<th colspan="${nextMonthIndex - index}">${monthNames[month - 1]} ${selectedYear}</th>`;
+        index = nextMonthIndex;
+      }
+
+      activeDates.forEach(date => {
+        dayMarkup += `<th><span class="uas-date-number">${date.day}</span><span class="uas-weekday">${date.weekdayShort}</span></th>`;
       });
 
       monthsHeader.innerHTML = monthMarkup;
-      weeksHeader.innerHTML = weekMarkup;
       daysHeader.innerHTML = dayMarkup;
       tableBody.replaceChildren();
 
@@ -638,13 +718,7 @@
       nameCell.textContent = facultyName;
       row.appendChild(nameCell);
 
-      activeMonths.forEach((month) => {
-        for (let week = 1; week <= weeksPerMonth; week += 1) {
-          weekdays.forEach((day) => {
-            row.appendChild(makeScheduleCell(month, week, day));
-          });
-        }
-      });
+      activeDates.forEach(date => row.appendChild(makeScheduleCell(date)));
 
       tableBody.appendChild(row);
     }
@@ -672,10 +746,9 @@
           throw new Error('The schedule response did not contain a schedules list.');
         }
         schedules = result.schedules;
+        populateYearFilter();
         renderTable();
-        loadStatus.textContent = schedules.length
-          ? `Loaded ${schedules.length} async ${schedules.length === 1 ? 'entry' : 'entries'}.`
-          : 'No async schedule imported yet.';
+        updateScheduleStatus();
       } catch (err) {
         console.error('Unable to load async schedules:', err);
         loadStatus.textContent = err.message || 'Unable to load your async schedule.';
@@ -683,6 +756,17 @@
       } finally {
         refreshButton.disabled = false;
       }
+    }
+
+    function updateScheduleStatus() {
+      const visibleCount = schedules.filter(schedule =>
+        Number(schedule.scheduleYear) === selectedYear
+      ).length;
+      loadStatus.textContent = schedules.length
+        ? visibleCount
+          ? `Showing ${visibleCount} async ${visibleCount === 1 ? 'entry' : 'entries'} for ${selectedYear}.`
+          : `No async schedule entries are available for ${selectedYear}.`
+        : 'No async schedule imported yet.';
     }
 
     workbookInput.addEventListener('change', () => {
@@ -730,7 +814,10 @@
           throw new Error(result.error || `Upload failed with status ${response.status}.`);
         }
 
-        uploadStatus.textContent = `Imported ${result.count} async ${result.count === 1 ? 'entry' : 'entries'}.`;
+        const uploadedYears = Array.isArray(result.years) && result.years.length
+          ? ` for ${result.years.join(', ')}`
+          : '';
+        uploadStatus.textContent = `Imported ${result.count} async ${result.count === 1 ? 'entry' : 'entries'}${uploadedYears}.`;
         uploadStatus.classList.add('success');
         workbookInput.value = '';
         fileNameText.textContent = 'Maximum file size: 10 MB.';
@@ -744,6 +831,11 @@
       }
     });
 
+    yearSelect.addEventListener('change', () => {
+      selectedYear = Number(yearSelect.value);
+      renderTable();
+      updateScheduleStatus();
+    });
     monthSelect.addEventListener('change', renderTable);
     refreshButton.addEventListener('click', loadAsyncSchedules);
     document.getElementById('uasDialogClose').addEventListener('click', () => detailsDialog.close());

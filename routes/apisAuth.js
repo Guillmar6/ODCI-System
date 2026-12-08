@@ -342,13 +342,15 @@ userTicketsRouter.get('/myAsyncSchedules', async function(req, res) {
     try {
         const result = await pool.query(`
             SELECT id,
+                   schedule_year AS "scheduleYear",
                    day_of_week AS "dayOfWeek",
                    TO_CHAR(start_time, 'HH24:MI') AS "startTime",
                    TO_CHAR(end_time, 'HH24:MI') AS "endTime",
                    schedule_text AS "scheduleText"
             FROM user_async_schedules
             WHERE user_id = $1
-            ORDER BY CASE day_of_week
+            ORDER BY schedule_year DESC,
+                     CASE day_of_week
                        WHEN 'Monday' THEN 1
                        WHEN 'Tuesday' THEN 2
                        WHEN 'Wednesday' THEN 3
@@ -388,6 +390,16 @@ userTicketsRouter.post('/uploadAsyncSchedule', handleAsyncScheduleUpload, async 
             error: 'No entries containing "(Async)" were found. Your saved schedule was not changed.'
         });
     }
+    const uploadYear = new Date().getFullYear();
+    const schedulesToSave = schedules.flatMap(schedule => {
+        const scheduleYears = schedule.scheduleYears.length
+            ? schedule.scheduleYears
+            : [uploadYear];
+        return scheduleYears.map(scheduleYear => ({ ...schedule, scheduleYear }));
+    });
+    const availableYears = Array.from(new Set(
+        schedulesToSave.map(schedule => schedule.scheduleYear)
+    )).sort((left, right) => left - right);
 
     let client;
     try {
@@ -395,18 +407,20 @@ userTicketsRouter.post('/uploadAsyncSchedule', handleAsyncScheduleUpload, async 
         await client.query('BEGIN');
         await client.query('DELETE FROM user_async_schedules WHERE user_id = $1', [userId]);
 
-        for (const schedule of schedules) {
+        for (const schedule of schedulesToSave) {
             await client.query(`
                 INSERT INTO user_async_schedules(
                     user_id,
+                    schedule_year,
                     day_of_week,
                     start_time,
                     end_time,
                     schedule_text
                 )
-                VALUES($1, $2, $3, $4, $5)
+                VALUES($1, $2, $3, $4, $5, $6)
             `, [
                 userId,
+                schedule.scheduleYear,
                 schedule.dayOfWeek,
                 schedule.startTime,
                 schedule.endTime,
@@ -417,7 +431,8 @@ userTicketsRouter.post('/uploadAsyncSchedule', handleAsyncScheduleUpload, async 
         await client.query('COMMIT');
         res.status(201).json({
             message: 'Async schedule saved.',
-            count: schedules.length
+            count: schedules.length,
+            years: availableYears
         });
     } catch (err) {
         if (client) {
@@ -608,6 +623,7 @@ userTicketsRouter.post('/submitAsyncActivity', handleAsyncActivityUpload, async 
             WHERE schedule.id = $2
               AND schedule.user_id = $1
               AND schedule.day_of_week = $3
+              AND schedule.schedule_year = EXTRACT(YEAR FROM $5::date)::INT
             RETURNING id
         `, [
             userId,
@@ -1132,6 +1148,7 @@ router.post('/getAsyncSchedules', async function(req, res) {
                    page_users.department_id,
                    page_users.department_name,
                    schedules.id AS schedule_id,
+                   schedules.schedule_year AS "scheduleYear",
                    schedules.day_of_week AS "dayOfWeek",
                    TO_CHAR(schedules.start_time, 'HH24:MI') AS "startTime",
                    TO_CHAR(schedules.end_time, 'HH24:MI') AS "endTime",
@@ -1170,6 +1187,7 @@ router.post('/getAsyncSchedules', async function(req, res) {
 
             if (row.schedule_id !== null) {
                 user.schedules.push({
+                    scheduleYear: row.scheduleYear,
                     dayOfWeek: row.dayOfWeek,
                     startTime: row.startTime,
                     endTime: row.endTime,

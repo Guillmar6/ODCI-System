@@ -746,7 +746,10 @@
 
       const schedulesByDay = new Map(WEEKDAYS.map(day => [day, []]));
       item.schedules.forEach(schedule => {
-        if (schedulesByDay.has(schedule.dayOfWeek)) {
+        if (
+          Number(schedule.scheduleYear) === selectedYear &&
+          schedulesByDay.has(schedule.dayOfWeek)
+        ) {
           schedulesByDay.get(schedule.dayOfWeek).push(schedule);
         }
       });

@@ -144,6 +144,68 @@ function normalizeScheduleText(value) {
         .join('\n');
 }
 
+function addYearsFromText(text, years, includeSingleYear) {
+    const rangePattern = /\b((?:19|20|21)\d{2})\s*[-–—/]\s*((?:(?:19|20|21)?\d{2}))\b/g;
+    let hasRange = false;
+    let match;
+    while ((match = rangePattern.exec(text)) !== null) {
+        const startYear = Number(match[1]);
+        const endText = match[2];
+        let endYear = endText.length === 2
+            ? Math.floor(startYear / 100) * 100 + Number(endText)
+            : Number(endText);
+        if (endYear < startYear && endText.length === 2) endYear += 100;
+        if (endYear < startYear || endYear - startYear > 1) {
+            throw new Error('The workbook contains an invalid academic-year range.');
+        }
+        for (let year = startYear; year <= endYear; year += 1) {
+            years.add(year);
+        }
+        hasRange = true;
+    }
+
+    if (!hasRange && includeSingleYear) {
+        const singleYearPattern = /\b(?:19|20|21)\d{2}\b/g;
+        while ((match = singleYearPattern.exec(text)) !== null) {
+            years.add(Number(match[0]));
+        }
+    }
+}
+
+function extractScheduleYears(worksheet) {
+    const years = new Set();
+    const maxRows = Math.min(worksheet.rowCount, 300);
+    const maxColumns = Math.min(worksheet.columnCount, 20);
+    const yearLabelPattern = /\b(?:academic\s+)?year\b|\bA\.?\s*Y\.?\b/i;
+
+    for (let row = 1; row <= maxRows; row += 1) {
+        for (let column = 1; column <= maxColumns; column += 1) {
+            const cell = worksheet.getCell(row, column);
+            const text = getCellText(cell.value);
+            const previousText = column > 1
+                ? getCellText(worksheet.getCell(row, column - 1).value)
+                : '';
+            const hasYearContext = yearLabelPattern.test(text) || yearLabelPattern.test(previousText);
+
+            addYearsFromText(text, years, hasYearContext);
+            if (
+                hasYearContext &&
+                typeof cell.value === 'number' &&
+                Number.isInteger(cell.value) &&
+                cell.value >= 1900 &&
+                cell.value <= 2199
+            ) {
+                years.add(cell.value);
+            }
+            if (hasYearContext && cell.value instanceof Date) {
+                years.add(cell.value.getUTCFullYear());
+            }
+        }
+    }
+
+    return Array.from(years).sort((left, right) => left - right);
+}
+
 function parseWorksheet(worksheet) {
     const header = findDayHeaders(worksheet);
     if (!header) return null;
@@ -200,29 +262,42 @@ async function parseAsyncScheduleWorkbook(buffer) {
     }
 
     let foundScheduleSheet = false;
-    const schedules = [];
+    const parsedSheets = [];
+    const workbookYears = new Set();
 
     for (const worksheet of workbook.worksheets) {
         if (worksheet.rowCount > 300 || worksheet.columnCount > 20) {
             throw new Error('The schedule worksheet is larger than the supported timetable.');
         }
+        const scheduleYears = extractScheduleYears(worksheet);
+        scheduleYears.forEach(year => workbookYears.add(year));
         const parsed = parseWorksheet(worksheet);
         if (parsed) {
             foundScheduleSheet = true;
-            schedules.push(...parsed);
+            parsedSheets.push({ schedules: parsed, scheduleYears });
         }
     }
 
     if (!foundScheduleSheet) {
         throw new Error('No weekly timetable with weekday headings was found.');
     }
+    const schedules = parsedSheets.flatMap(sheet => {
+        const scheduleYears = sheet.scheduleYears.length
+            ? sheet.scheduleYears
+            : Array.from(workbookYears).sort((left, right) => left - right);
+        return sheet.schedules.map(schedule => ({
+            ...schedule,
+            scheduleYears
+        }));
+    });
+
     if (schedules.length > 200) {
         throw new Error('The workbook contains too many async schedule entries.');
     }
 
     const seen = new Set();
     return schedules.filter(schedule => {
-        const key = `${schedule.dayOfWeek}|${schedule.startTime}|${schedule.endTime}|${schedule.scheduleText}`;
+        const key = `${schedule.scheduleYears.join(',')}|${schedule.dayOfWeek}|${schedule.startTime}|${schedule.endTime}|${schedule.scheduleText}`;
         if (seen.has(key)) return false;
         seen.add(key);
         return true;

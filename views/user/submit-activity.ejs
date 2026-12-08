@@ -877,10 +877,14 @@
         return;
       }
 
-      const matchingSchedules = asyncSchedules.filter(schedule => schedule.dayOfWeek === weekday);
+      const activityYear = Number(dateInput.value.slice(0, 4));
+      const matchingSchedules = asyncSchedules.filter(schedule =>
+        Number(schedule.scheduleYear) === activityYear &&
+        schedule.dayOfWeek === weekday
+      );
       if (!matchingSchedules.length) {
-        addOption('', `No async entries on ${weekday}`);
-        scheduleHelpText.textContent = `No saved async schedule entries were found for ${weekday}.`;
+        addOption('', `No async entries on ${weekday} in ${activityYear}`);
+        scheduleHelpText.textContent = `No saved async schedule entries were found for ${weekday} in ${activityYear}.`;
         return;
       }
 
@@ -894,7 +898,7 @@
         scheduleSelect.value = String(preferredId);
       }
       preferredScheduleId = '';
-      scheduleHelpText.textContent = `${matchingSchedules.length} async ${matchingSchedules.length === 1 ? 'entry' : 'entries'} for ${weekday}.`;
+      scheduleHelpText.textContent = `${matchingSchedules.length} async ${matchingSchedules.length === 1 ? 'entry' : 'entries'} for ${weekday} in ${activityYear}.`;
     }
 
     function validateForm() {
