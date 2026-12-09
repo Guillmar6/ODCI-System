@@ -6,6 +6,14 @@
     </div>
     <div style="display: flex; flex: 1; height: 100%;"></div>
     <div></div>
+    <% if (role === 'admin' || role === 'superAdmin' || role === 'facultyMember') { %>
+        <button type="button" id="notificationButton" data-user-id="<%= notificationUserId %>" aria-label="Notifications" aria-haspopup="dialog" aria-controls="notificationsDialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path>
+            </svg>
+            <span id="notificationCount" hidden></span>
+        </button>
+    <% } %>
     <div id="verticalLine"></div>
     <div id="profileContainer">
         <span id="profileName"><%= profileName %></span>
@@ -22,6 +30,19 @@
         </button>
     </div>
 </div>
+<% if (role === 'admin' || role === 'superAdmin' || role === 'facultyMember') { %>
+    <dialog id="notificationsDialog" aria-labelledby="notificationsTitle">
+        <div class="notifications-dialog-header">
+            <div>
+                <h2 id="notificationsTitle">Notifications</h2>
+                <p id="notificationSummary">Your latest updates</p>
+            </div>
+            <button type="button" id="notificationsClose" aria-label="Close notifications">&times;</button>
+        </div>
+        <div id="notificationsList" aria-live="polite"></div>
+        <p id="notificationsStatus" role="status"></p>
+    </dialog>
+<% } %>
 <script>
     async function logout() {
         try {
@@ -33,6 +54,125 @@
         }
     }
 </script>
+<% if (role === 'admin' || role === 'superAdmin' || role === 'facultyMember') { %>
+<script>
+    (function() {
+        const role = document.getElementById('role').textContent.trim();
+        const button = document.getElementById('notificationButton');
+        const badge = document.getElementById('notificationCount');
+        const dialog = document.getElementById('notificationsDialog');
+        const closeButton = document.getElementById('notificationsClose');
+        const list = document.getElementById('notificationsList');
+        const summary = document.getElementById('notificationSummary');
+        const status = document.getElementById('notificationsStatus');
+        const endpoint = role === 'facultyMember' ? '/apiUser/notifications' : '/apiAuth/notifications';
+        const readStorageKey = `odci-notifications-read-v1:${role}:${button.dataset.userId}`;
+        let notifications = [];
+        let readIds = new Set();
+
+        try {
+            const savedReadIds = JSON.parse(localStorage.getItem(readStorageKey) || '[]');
+            if (Array.isArray(savedReadIds)) readIds = new Set(savedReadIds.filter(id => typeof id === 'string'));
+        } catch (error) {
+            console.error('Unable to load notification read state:', error);
+        }
+
+        function saveReadIds() {
+            try {
+                localStorage.setItem(readStorageKey, JSON.stringify(Array.from(readIds).slice(-200)));
+            } catch (error) {
+                console.error('Unable to save notification read state:', error);
+            }
+        }
+
+        function updateBadge() {
+            const unreadCount = notifications.filter(item => !readIds.has(item.id)).length;
+            badge.hidden = unreadCount === 0;
+            badge.textContent = unreadCount > 99 ? '99+' : String(unreadCount);
+            summary.textContent = unreadCount
+                ? `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`
+                : 'You are all caught up';
+        }
+
+        function renderNotifications() {
+            list.replaceChildren();
+            if (!notifications.length) {
+                const empty = document.createElement('p');
+                empty.className = 'notification-empty';
+                empty.textContent = 'No notifications yet.';
+                list.appendChild(empty);
+                return;
+            }
+
+            notifications.forEach(item => {
+                const link = document.createElement('a');
+                link.className = `notification-item${readIds.has(item.id) ? '' : ' is-unread'}`;
+                link.href = item.href;
+                link.dataset.notificationId = item.id;
+
+                const title = document.createElement('strong');
+                title.textContent = item.title;
+                const message = document.createElement('span');
+                message.textContent = item.message;
+                link.append(title, message);
+                if (typeof item.timestamp === 'string' && item.timestamp) {
+                    const time = document.createElement('time');
+                    time.className = 'notification-timestamp';
+                    time.textContent = `${item.timestampLabel || 'Updated'}: ${item.timestamp}`;
+                    link.appendChild(time);
+                }
+                list.appendChild(link);
+            });
+        }
+
+        async function loadNotifications() {
+            try {
+                const response = await fetch(endpoint, { headers: { Accept: 'application/json' } });
+                let result;
+                try {
+                    result = await response.json();
+                } catch (error) {
+                    throw new Error('The server returned an invalid notifications response.');
+                }
+                if (!response.ok) throw new Error(result.error || 'Unable to load notifications.');
+                if (!result || !Array.isArray(result.notifications)) {
+                    throw new Error('The notifications response is invalid.');
+                }
+                notifications = result.notifications.filter(item =>
+                    item && typeof item.id === 'string' &&
+                    typeof item.title === 'string' &&
+                    typeof item.message === 'string' &&
+                    typeof item.href === 'string' &&
+                    new URL(item.href, window.location.origin).origin === window.location.origin
+                );
+                status.textContent = '';
+                renderNotifications();
+                updateBadge();
+            } catch (error) {
+                console.error('Unable to load notifications:', error);
+                status.textContent = error.message || 'Unable to load notifications.';
+            }
+        }
+
+        button.addEventListener('click', () => {
+            if (!dialog.open) dialog.showModal();
+            loadNotifications();
+        });
+        closeButton.addEventListener('click', () => dialog.close());
+        list.addEventListener('click', event => {
+            const link = event.target.closest('a[data-notification-id]');
+            if (!link) return;
+            readIds.add(link.dataset.notificationId);
+            saveReadIds();
+            updateBadge();
+            link.classList.remove('is-unread');
+        });
+
+        loadNotifications();
+        window.setInterval(loadNotifications, 60000);
+    })();
+</script>
+<% } %>
 <style>
     #headerContainer {
         width: 100%;
@@ -78,6 +218,146 @@
         display: flex;
         flex-direction: column;
         width: 180px;
+    }
+    #notificationButton {
+        position: relative;
+        display: inline-flex;
+        width: 42px;
+        height: 42px;
+        flex: 0 0 42px;
+        align-items: center;
+        justify-content: center;
+        margin-right: 14px;
+        border: 1px solid #ffffff70;
+        border-radius: 50%;
+        background: transparent;
+        color: #fff;
+        cursor: pointer;
+    }
+    #notificationButton:hover,
+    #notificationButton:focus-visible {
+        background: #ffffff18;
+        outline: 2px solid #e8ce63;
+        outline-offset: 2px;
+    }
+    #notificationButton svg {
+        width: 22px;
+        height: 22px;
+        fill: none;
+        stroke: currentColor;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        stroke-width: 1.8;
+    }
+    #notificationCount:not([hidden]) {
+        position: absolute;
+        top: -5px;
+        right: -7px;
+        display: flex;
+        min-width: 19px;
+        height: 19px;
+        align-items: center;
+        justify-content: center;
+        padding: 0 4px;
+        border: 2px solid #183f30;
+        border-radius: 10px;
+        background: #c83d3d;
+        color: white;
+        font: 700 0.65rem system-ui, sans-serif;
+    }
+    #notificationsDialog {
+        width: min(440px, calc(100vw - 32px));
+        max-height: min(620px, calc(100vh - 40px));
+        padding: 0;
+        overflow: hidden;
+        border: 1px solid #e3e7de;
+        border-radius: 10px;
+        background: #fff;
+        color: #1c241e;
+        box-shadow: 0 16px 48px #0003;
+    }
+    #notificationsDialog::backdrop {
+        background: #101a14a8;
+    }
+    .notifications-dialog-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 18px 20px;
+        border-bottom: 1px solid #e3e7de;
+    }
+    .notifications-dialog-header h2 {
+        margin: 0;
+        font: 700 1.1rem system-ui, sans-serif;
+    }
+    .notifications-dialog-header p {
+        margin: 5px 0 0;
+        color: #6b726c;
+        font: 0.82rem system-ui, sans-serif;
+    }
+    #notificationsClose {
+        width: 30px;
+        height: 30px;
+        border: 1px solid #e3e7de;
+        border-radius: 5px;
+        background: #fff;
+        color: #52645a;
+        font-size: 1.2rem;
+        cursor: pointer;
+    }
+    #notificationsList {
+        max-height: min(480px, calc(100vh - 160px));
+        overflow-y: auto;
+    }
+    .notification-item {
+        display: grid;
+        gap: 5px;
+        padding: 14px 20px;
+        border-bottom: 1px solid #edf0ea;
+        color: #1c241e;
+        font: 0.84rem system-ui, sans-serif;
+        text-decoration: none;
+    }
+    .notification-item:hover {
+        background: #f6f7f4;
+    }
+    .notification-item.is-unread {
+        background: #f2f8f4;
+    }
+    .notification-item.is-unread strong::before {
+        display: inline-block;
+        width: 7px;
+        height: 7px;
+        margin: 0 8px 1px 0;
+        border-radius: 50%;
+        background: #18794e;
+        content: "";
+    }
+    .notification-item strong {
+        font-weight: 650;
+    }
+    .notification-item span,
+    .notification-empty,
+    #notificationsStatus {
+        color: #6b726c;
+        line-height: 1.45;
+    }
+    .notification-item .notification-timestamp {
+        color: #737b75;
+        font-size: 0.72rem;
+        font-variant-numeric: tabular-nums;
+    }
+    .notification-empty {
+        margin: 0;
+        padding: 24px 20px;
+        font: 0.85rem system-ui, sans-serif;
+        text-align: center;
+    }
+    #notificationsStatus {
+        margin: 0;
+        padding: 0 20px 12px;
+        font: 0.78rem system-ui, sans-serif;
     }
     #profileName {
         font-family: system-ui, -apple-system, sans-serif;
@@ -141,6 +421,9 @@
         }
         #menuContainer {
             display: flex;
+        }
+        #notificationButton {
+            margin-right: 10px;
         }
     }
 </style>

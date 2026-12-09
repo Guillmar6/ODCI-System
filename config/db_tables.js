@@ -67,6 +67,24 @@ function tickets() {
 
         ALTER TABLE tickets
         ADD COLUMN IF NOT EXISTS ticket_feedback TEXT;
+
+        ALTER TABLE tickets
+        ADD COLUMN IF NOT EXISTS ticket_created_at TIMESTAMP;
+
+        UPDATE tickets
+        SET ticket_created_at = ticket_date::timestamp
+        WHERE ticket_created_at IS NULL;
+
+        ALTER TABLE tickets
+        ALTER COLUMN ticket_created_at SET DEFAULT CURRENT_TIMESTAMP;
+
+        ALTER TABLE tickets
+        ADD COLUMN IF NOT EXISTS ticket_status_updated_at TIMESTAMP;
+
+        UPDATE tickets
+        SET ticket_status_updated_at = COALESCE(ticket_created_at, ticket_date::timestamp)
+        WHERE ticket_status_updated_at IS NULL
+          AND ticket_status = 'Resolved';
     `);
 }
 

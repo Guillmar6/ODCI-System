@@ -7,7 +7,7 @@
     <%- include('../components/heads') %>
 </head>
 <body>
-    <%- include('../components/header') %>
+    <%- include('../components/header', { profileName: profileName, role: role, notificationUserId: notificationUserId }) %>
     <%- include('navigationBarUser', {currentNav: currentNav}) %>
 
     <%- include(currentNav) %>

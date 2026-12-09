@@ -217,6 +217,90 @@ userTicketsRouter.get('/myTickets', async function(req, res, next) {
     }
 });
 
+userTicketsRouter.get('/notifications', async function(req, res) {
+    const userId = Number(req.user.id);
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+        return res.status(401).json({ error: 'Your user session is invalid. Please sign in again.' });
+    }
+
+    try {
+        const [ticketsResult, activitiesResult] = await Promise.all([
+            pool.query(`
+                SELECT id,
+                       ticket_subject AS subject,
+                       TO_CHAR(
+                           COALESCE(ticket_status_updated_at, ticket_created_at, ticket_date::timestamp),
+                           'YYYY-MM-DD HH24:MI'
+                       ) AS timestamp
+                FROM tickets
+                WHERE ticket_name = $1
+                  AND ticket_status = 'Resolved'
+                ORDER BY ticket_date DESC, id DESC
+                LIMIT 20
+            `, [userId]),
+            pool.query(`
+                WITH due_activities AS (
+                    SELECT DISTINCT ON (due.activity_date)
+                           due.activity_date,
+                           schedule.schedule_text,
+                           due.activity_date::timestamp + INTERVAL '1 day' AS due_at
+                    FROM user_async_schedules AS schedule
+                    CROSS JOIN (VALUES (CURRENT_DATE), (CURRENT_DATE + 1)) AS due(activity_date)
+                    WHERE schedule.user_id = $1
+                      AND (
+                          schedule.specific_date = due.activity_date
+                          OR (
+                              schedule.specific_date IS NULL
+                              AND schedule.schedule_year = EXTRACT(YEAR FROM due.activity_date)::integer
+                              AND schedule.day_of_week = TO_CHAR(due.activity_date, 'FMDay')
+                          )
+                      )
+                      AND due.activity_date::timestamp + INTERVAL '1 day' >= CURRENT_TIMESTAMP
+                      AND due.activity_date::timestamp + INTERVAL '1 day' < CURRENT_TIMESTAMP + INTERVAL '24 hours'
+                      AND NOT EXISTS (
+                          SELECT 1
+                          FROM async_activity_submissions AS submissions
+                          WHERE submissions.user_id = schedule.user_id
+                            AND submissions.activity_date = due.activity_date
+                      )
+                    ORDER BY due.activity_date, schedule.start_time
+                )
+                SELECT
+                    'async-due:' || TO_CHAR(activity_date, 'YYYY-MM-DD') AS id,
+                    TO_CHAR(activity_date, 'YYYY-MM-DD') AS "activityDate",
+                    schedule_text AS "scheduleText",
+                    TO_CHAR(due_at, 'YYYY-MM-DD HH24:MI') AS timestamp
+                FROM due_activities
+                ORDER BY activity_date
+                LIMIT 10
+            `, [userId])
+        ]);
+
+        const notifications = [
+            ...ticketsResult.rows.map(ticket => ({
+                id: `ticket-resolved:${ticket.id}`,
+                title: 'Ticket reviewed',
+                message: `${ticket.subject} - marked Resolved`,
+                timestamp: ticket.timestamp,
+                timestampLabel: 'Reviewed',
+                href: '/user/?view=my-tickets'
+            })),
+            ...activitiesResult.rows.map(activity => ({
+                id: activity.id,
+                title: 'Async activity due within 24 hours',
+                message: `Today: ${activity.scheduleText}`,
+                timestamp: activity.timestamp,
+                timestampLabel: 'Due',
+                href: '/user/?view=submit-activity'
+            }))
+        ];
+        res.status(200).json({ notifications });
+    } catch (err) {
+        console.error('Unable to load faculty notifications:', err);
+        res.status(500).json({ error: 'Unable to load notifications.' });
+    }
+});
+
 userTicketsRouter.post('/raiseTicket', handleTicketUpload, async function(req, res, next) {
     const subject = typeof req.body.subject === 'string' ? req.body.subject.trim() : '';
     const details = typeof req.body.details === 'string' ? req.body.details.trim() : '';
@@ -1359,6 +1443,56 @@ router.get('/getActivityAuditLogs', async function(req, res) {
     }
 });
 
+router.get('/notifications', async function(req, res) {
+    try {
+        const result = await pool.query(`
+            WITH recent_activities AS (
+                SELECT
+                    'async:' || submissions.id::text AS id,
+                    'New async activity submitted' AS title,
+                    users.faculty_name || ' submitted ' ||
+                        submissions.course_code || ' - ' || submissions.activity_title AS message,
+                    'Submitted' AS timestamp_label,
+                    submissions.submitted_at AS occurred_at,
+                    '/admin/?view=activity-logs' AS href
+                FROM async_activity_submissions AS submissions
+                JOIN users ON users.id = submissions.user_id
+                ORDER BY submissions.submitted_at DESC, submissions.id DESC
+                LIMIT 20
+            ),
+            recent_tickets AS (
+                SELECT
+                    'ticket:' || tickets.id AS id,
+                    'New ticket request' AS title,
+                    users.faculty_name || ' - ' || tickets.ticket_subject AS message,
+                    'Requested' AS timestamp_label,
+                    COALESCE(tickets.ticket_created_at, tickets.ticket_date::timestamp) AS occurred_at,
+                    '/admin/?view=tickets' AS href
+                FROM tickets
+                JOIN users ON users.id = tickets.ticket_name
+                WHERE tickets.ticket_status = 'Pending'
+                ORDER BY tickets.ticket_date DESC, tickets.id DESC
+                LIMIT 20
+            )
+            SELECT id, title, message,
+                   TO_CHAR(occurred_at, 'YYYY-MM-DD HH24:MI') AS timestamp,
+                   timestamp_label AS "timestampLabel",
+                   href
+            FROM (
+                SELECT * FROM recent_activities
+                UNION ALL
+                SELECT * FROM recent_tickets
+            ) AS notifications
+            ORDER BY occurred_at DESC, id DESC
+            LIMIT 30
+        `);
+        res.status(200).json({ notifications: result.rows });
+    } catch (err) {
+        console.error('Unable to load admin notifications:', err);
+        res.status(500).json({ error: 'Unable to load notifications.' });
+    }
+});
+
 router.get('/getAsyncScheduleSubmissions/:userId/:activityDate', async function(req, res) {
     const userId = Number(req.params.userId);
     const activityDate = req.params.activityDate;
@@ -1727,7 +1861,11 @@ router.post('/updateTicketStatus', async function(req, res) {
     try {
         const result = await pool.query(`
             UPDATE tickets
-            SET ticket_status = $2
+            SET ticket_status = $2,
+                ticket_status_updated_at = CASE
+                    WHEN ticket_status IS DISTINCT FROM $2 THEN CURRENT_TIMESTAMP
+                    ELSE ticket_status_updated_at
+                END
             WHERE id = $1
               AND ticket_status IN ('Pending', 'Resolved')
             RETURNING id, ticket_status AS status

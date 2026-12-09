@@ -16,6 +16,7 @@ router.get('/', async function(req, res, next) {
     res.render('admin/mainBody', {
         currentNav: view,
         profileName: req.user.admin_name,
+        notificationUserId: req.user.id,
         role: req.user.role
     });
 });/*

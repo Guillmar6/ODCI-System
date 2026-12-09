@@ -10,7 +10,7 @@
     <%- include('addNewAccountPopup') %>
     <%- include('editAccountPopup') %>
 
-    <%- include('../components/header', { profileName: profileName, role: role}) %>
+    <%- include('../components/header', { profileName: profileName, role: role, notificationUserId: notificationUserId }) %>
     <%- include('navigationBarAdmin', { currentNav: currentNav, role: role }) %>
 
     <%- include(currentNav) %>

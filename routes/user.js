@@ -9,6 +9,7 @@ router.get('/', async function(req, res, next) {
     res.render('user/mainBody', {
         currentNav: view,
         profileName: req.user.name,
+        notificationUserId: req.user.id,
         role: req.user.role
     });
 });
