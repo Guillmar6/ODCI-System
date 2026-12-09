@@ -179,13 +179,16 @@
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   }
 
-  .schedule-page {
+  :root {
     --schedule-green: #176b43;
     --schedule-green-dark: #124e34;
     --schedule-bg: #f6f7f4;
     --schedule-border: #e3e7de;
     --schedule-text: #1c241e;
     --schedule-muted: #6b726c;
+  }
+
+  .schedule-page {
     --faculty-column-width: 220px;
     --department-column-width: 125px;
     min-height: 100%;
@@ -849,6 +852,33 @@
     overflow-wrap: anywhere;
   }
 
+  .submission-proof-preview {
+    margin-top: 8px;
+  }
+
+  .submission-proof-image {
+    display: block;
+    max-width: 100%;
+    max-height: 420px;
+    border: 1px solid var(--schedule-border);
+    border-radius: 4px;
+    object-fit: contain;
+  }
+
+  .submission-proof-document {
+    display: block;
+    width: 100%;
+    height: min(52vh, 480px);
+    border: 1px solid var(--schedule-border);
+    border-radius: 4px;
+  }
+
+  .proof-preview-error {
+    margin: 6px 0 0;
+    color: var(--schedule-muted);
+    font-size: 0.72rem;
+  }
+
   .submission-timing {
     flex: 0 0 auto;
     font-size: 0.68rem;
@@ -922,7 +952,6 @@
   .assign-form input,
   .assign-form select,
   .assign-form textarea {
-    width: 100%;
     min-height: 36px;
     padding: 7px 9px;
     border: 1px solid #d3ddd3;
@@ -1594,6 +1623,48 @@
       return element;
     }
 
+    function appendProofPreview(container, source, fileName) {
+      let resourcePath = fileName || '';
+      if (!resourcePath) {
+        try {
+          resourcePath = new URL(source, window.location.origin).pathname;
+        } catch (error) {
+          return;
+        }
+      }
+
+      const extensionMatch = /\.([a-z0-9]+)$/i.exec(resourcePath);
+      const extension = extensionMatch ? extensionMatch[1].toLowerCase() : '';
+      const preview = createDetailElement('div', 'submission-proof-preview');
+
+      if (['png', 'jpg', 'jpeg', 'webp'].includes(extension)) {
+        const image = createDetailElement('img', 'submission-proof-image');
+        image.src = source;
+        image.alt = `Proof preview${fileName ? `: ${fileName}` : ''}`;
+        image.loading = 'lazy';
+        image.referrerPolicy = 'no-referrer';
+        image.addEventListener('error', () => {
+          preview.replaceChildren(createDetailElement(
+            'p',
+            'proof-preview-error',
+            'Preview unavailable. Use the proof link above to open it.'
+          ));
+        });
+        preview.appendChild(image);
+      } else if (extension === 'pdf') {
+        const documentPreview = createDetailElement('iframe', 'submission-proof-document');
+        documentPreview.src = source;
+        documentPreview.title = `Proof preview${fileName ? `: ${fileName}` : ''}`;
+        documentPreview.loading = 'lazy';
+        documentPreview.referrerPolicy = 'no-referrer';
+        preview.appendChild(documentPreview);
+      } else {
+        return;
+      }
+
+      container.appendChild(preview);
+    }
+
     function renderActivityDetails(user, activityDate, submissions) {
       detailsContent.replaceChildren();
       const weekdayIndex = (new Date(`${activityDate}T00:00:00Z`).getUTCDay() + 6) % 7;
@@ -1661,7 +1732,7 @@
           description.appendChild(document.createTextNode(submission.description || 'Not provided'));
           detailPanel.appendChild(description);
 
-          const proof = createDetailElement('p', 'submission-meta');
+          const proof = createDetailElement('div', 'submission-meta');
           proof.appendChild(createDetailElement('strong', '', 'Proof: '));
           if (submission.proofType === 'link' && submission.proofLink) {
             try {
@@ -1672,6 +1743,7 @@
                 proofAnchor.target = '_blank';
                 proofAnchor.rel = 'noopener noreferrer';
                 proof.appendChild(proofAnchor);
+                appendProofPreview(proof, proofUrl.href);
               } else {
                 proof.appendChild(document.createTextNode('Invalid proof link'));
               }
@@ -1680,10 +1752,12 @@
             }
           } else if (submission.proofType === 'file') {
             const proofAnchor = createDetailElement('a', '', submission.proofName || 'View attachment');
-            proofAnchor.href = `${apiBase}/getAsyncScheduleSubmissionProof/${encodeURIComponent(submission.id)}`;
+            const proofUrl = `${apiBase}/getAsyncScheduleSubmissionProof/${encodeURIComponent(submission.id)}`;
+            proofAnchor.href = proofUrl;
             proofAnchor.target = '_blank';
             proofAnchor.rel = 'noopener noreferrer';
             proof.appendChild(proofAnchor);
+            appendProofPreview(proof, proofUrl, submission.proofName);
           } else {
             proof.appendChild(document.createTextNode('Not available'));
           }
