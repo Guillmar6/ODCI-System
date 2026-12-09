@@ -37,7 +37,7 @@ body {
 }
 
 #loginContainer1 {
-    background-color: var(--primary-color);
+    background: linear-gradient(145deg, #1d4b38 0%, var(--primary-color) 58%, #15372a 100%);
     padding: clamp(28px, 5vw, 72px);
 }
 
@@ -96,7 +96,7 @@ body {
 }
 
 #loginContainer2 {
-    background-color: var(--background);
+    background: linear-gradient(145deg, #F9FAF7 0%, var(--background) 100%);
     padding: clamp(24px, 4vw, 64px);
 }
 
@@ -159,11 +159,21 @@ label {
     padding: 0 14px;
     color: #202C26;
     font: inherit;
+    transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.userInputs::placeholder {
+    color: #89968C;
+}
+
+.userInputs:hover {
+    border-color: #9EAEA1;
 }
 
 .userInputs:focus {
     border-color: var(--primary-color);
-    outline: 3px solid rgb(24 63 48 / 14%);
+    outline: 3px solid rgb(24 63 48 / 12%);
+    outline-offset: 1px;
 }
 
 #innerContainer2>div {
@@ -193,6 +203,11 @@ label {
     accent-color: var(--primary-color);
 }
 
+#rememberId:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 3px;
+}
+
 #rememberTxt {
     margin: 0 0 0 8px;
     color: #202C26;
@@ -208,6 +223,12 @@ label {
     color: var(--primary-color);
     font-weight: 650;
     font-size: 0.9rem;
+    text-decoration: none;
+}
+
+#forgotPass:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
 }
 
 #loginBtn {
@@ -221,10 +242,25 @@ label {
     font-family: sans-serif;
     border-radius: 8px;
     cursor: pointer;
+    box-shadow: 0 4px 10px rgb(24 63 48 / 14%);
+    transition: background-color 160ms ease, box-shadow 160ms ease, transform 160ms ease;
 }
 
 #loginBtn:hover {
     background-color: #124e34;
+    box-shadow: 0 7px 16px rgb(24 63 48 / 20%);
+    transform: translateY(-1px);
+}
+
+#loginBtn:active {
+    box-shadow: 0 2px 6px rgb(24 63 48 / 16%);
+    transform: translateY(0);
+}
+
+#loginBtn:focus-visible,
+#forgotPass:focus-visible {
+    outline: 3px solid rgb(24 63 48 / 28%);
+    outline-offset: 3px;
 }
 
 @media screen and (max-width: 900px) {
@@ -237,9 +273,9 @@ label {
     }
 
     #loginContainer2 {
-        background-color: var(--primary-color);
+        background: linear-gradient(145deg, #1d4b38 0%, var(--primary-color) 58%, #15372a 100%);
         padding: 24px;
-        width: 100vw;
+        width: 100%;
     }
 
     #innerContainer2 {
