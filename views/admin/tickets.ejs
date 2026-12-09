@@ -25,7 +25,7 @@
             <th>TICKET ID</th>
             <th>NAME</th>
             <th>SUBJECT</th>
-            <th>DATE</th>
+            <th>DATE &amp; TIME</th>
             <th>PROOF</th>
             <th>STATUS</th>
             <th>ACTION</th>
@@ -257,6 +257,7 @@
   }
 
   .proof-link {
+    display: inline-block;
     background: none;
     border: none;
     padding: 0;
@@ -340,6 +341,11 @@
     overflow: hidden;
   }
 
+  .ticket-modal.proof-only {
+    max-width: min(1100px, 96vw);
+    max-height: calc(100vh - 24px);
+  }
+
   .modal-header {
     display: flex;
     justify-content: space-between;
@@ -372,8 +378,63 @@
     color: var(--tk-text);
   }
 
+  .ticket-modal.proof-only .modal-body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 8px;
+  }
+
   .modal-body p {
     margin: 0 0 10px;
+  }
+
+  .ticket-proof-preview {
+    margin: 12px 0;
+    overflow: hidden;
+    border: 1px solid var(--tk-border);
+    border-radius: 8px;
+    background: #f8fafc;
+  }
+
+  .ticket-proof-preview img {
+    display: block;
+    width: 100%;
+    max-height: 360px;
+    object-fit: contain;
+  }
+
+  .ticket-proof-preview iframe {
+    display: block;
+    width: 100%;
+    height: min(420px, 55vh);
+    border: 0;
+    background: #fff;
+  }
+
+  .ticket-modal.proof-only .ticket-proof-preview {
+    width: 100%;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .ticket-modal.proof-only .ticket-proof-preview img {
+    max-height: calc(100vh - 120px);
+  }
+
+  .ticket-modal.proof-only .ticket-proof-preview iframe {
+    height: min(78vh, 900px);
+  }
+
+  .ticket-proof-actions {
+    margin: 10px 0 14px;
+  }
+
+  .ticket-proof-actions a {
+    color: var(--tk-green);
+    font-weight: 600;
+    text-decoration: underline;
   }
 
   .ticket-details {
@@ -537,6 +598,88 @@
         : '';
     }
 
+    function getTicketProofHref(ticket) {
+      const proof = typeof ticket.proof === 'string' ? ticket.proof.trim() : '';
+      if (!proof) return '';
+
+      try {
+        const parsedUrl = new URL(proof);
+        if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
+          return parsedUrl.href;
+        }
+      } catch (error) {
+        // Stored file paths are not absolute URLs.
+      }
+
+      if (!isUploadedTicketProof(ticket)) return '';
+      return `/apiAuth/ticketProof/${encodeURIComponent(ticket.id)}`;
+    }
+
+    function isUploadedTicketProof(ticket) {
+      const proof = typeof ticket.proof === 'string' ? ticket.proof.trim() : '';
+      return /^attachments[\\/]+tickets[\\/]+[^\\/]+$/i.test(proof);
+    }
+
+    function ticketProofMarkup(ticket, previewOnly) {
+      const proof = typeof ticket.proof === 'string' ? ticket.proof.trim() : '';
+      if (!proof) return '<p>No attachment was provided.</p>';
+
+      let externalUrl = '';
+      let externalPath = '';
+      try {
+        const parsedUrl = new URL(proof);
+        if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') {
+          externalUrl = parsedUrl.href;
+          externalPath = parsedUrl.pathname.toLowerCase();
+        }
+      } catch (error) {
+        externalUrl = '';
+      }
+
+      if (externalUrl) {
+        const externalPreviewMarkup = /\.pdf$/.test(externalPath)
+          ? `<iframe src="${escapeHtml(externalUrl)}" title="Ticket proof PDF preview" referrerpolicy="no-referrer" sandbox="allow-scripts"></iframe>`
+          : /\.(png|jpe?g|webp)$/.test(externalPath)
+            ? `<img src="${escapeHtml(externalUrl)}" alt="Ticket proof preview" referrerpolicy="no-referrer">`
+            : '';
+        if (previewOnly) {
+          return externalPreviewMarkup
+            ? `<div class="ticket-proof-preview">${externalPreviewMarkup}</div>`
+            : '<p>This link cannot be previewed in the attachment viewer.</p>';
+        }
+        return `
+          <p><strong>Attachment:</strong> External link</p>
+          ${externalPreviewMarkup ? `<div class="ticket-proof-preview">${externalPreviewMarkup}</div>` : ''}
+          <div class="ticket-proof-actions">
+            <a href="${escapeHtml(externalUrl)}" target="_blank" rel="noopener noreferrer">Open full attachment</a>
+          </div>
+        `;
+      }
+
+      const proofUrl = `/apiAuth/ticketProof/${encodeURIComponent(ticket.id)}`;
+      const extension = proof.split(/[?#]/)[0].toLowerCase();
+      const previewMarkup = /\.pdf$/.test(extension)
+        ? `<iframe src="${proofUrl}" title="Ticket proof PDF preview"></iframe>`
+        : /\.(png|jpe?g|webp)$/.test(extension)
+          ? `<img src="${proofUrl}" alt="Ticket proof preview">`
+          : '<p>Preview is unavailable for this attachment type.</p>';
+      const previewContainer = `<div class="ticket-proof-preview">${previewMarkup}</div>`;
+      if (previewOnly) return previewContainer;
+
+      return `
+        <p><strong>Attachment:</strong> ${escapeHtml(proof.split(/[\\/]/).pop())}</p>
+        ${previewContainer}
+        <div class="ticket-proof-actions">
+          <a href="${proofUrl}" target="_blank" rel="noopener noreferrer">View full attachment</a>
+        </div>
+      `;
+    }
+
+    function formatTicketDateTime(ticketDate) {
+      const match = String(ticketDate || '').match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})/);
+      return match ? `${match[1]} ${match[2]}` : 'Not provided';
+    }
+
     function wasSubmittedThisWeek(ticketDate) {
       const dateParts = String(ticketDate || '').slice(0, 10).match(/^(\d{4})-(\d{2})-(\d{2})$/);
       if (!dateParts) return false;
@@ -620,9 +763,17 @@
         return;
       }
 
-      const filtered = activeFilter === 'All'
+      const filtered = (activeFilter === 'All'
         ? ticketsData
-        : ticketsData.filter(t => String(t.status).toLowerCase() === activeFilter.toLowerCase());
+        : ticketsData.filter(t => String(t.status).toLowerCase() === activeFilter.toLowerCase()))
+        .slice()
+        .sort((left, right) => {
+          const leftDate = String(left.date || '');
+          const rightDate = String(right.date || '');
+          if (!leftDate) return rightDate ? 1 : 0;
+          if (!rightDate) return -1;
+          return rightDate.localeCompare(leftDate) || String(right.id).localeCompare(String(left.id));
+        });
 
       if (filtered.length === 0) {
         ticketsTableBody.innerHTML = `
@@ -638,23 +789,31 @@
       ticketsTableBody.innerHTML = filtered.map(ticket => {
         const ticketId = escapeHtml(ticket.id);
         const ticketStatus = escapeHtml(ticket.status);
+        const isPasswordReset = ticket.isPasswordReset || ticket.isAdminPasswordReset;
+        const isResolved = String(ticket.status).toLowerCase() === 'resolved';
+        const proofHref = getTicketProofHref(ticket);
+        const isUploadedProof = isUploadedTicketProof(ticket);
         return `
           <tr>
             <td class="ticket-id">${ticketId}</td>
             <td>${escapeHtml(ticket.name || 'Not provided')}</td>
             <td class="ticket-subject">${escapeHtml(ticket.subject)}</td>
-            <td>${escapeHtml(ticket.date || 'Not provided')}</td>
+            <td>${escapeHtml(formatTicketDateTime(ticket.date))}</td>
             <td>
               ${ticket.isPasswordReset
                 || ticket.isAdminPasswordReset
                 ? '<span>Not required</span>'
-                : `<button type="button" class="proof-link" data-action="proof" data-id="${ticketId}">View proof</button>`}
+                : proofHref
+                  ? isUploadedProof
+                    ? `<button type="button" class="proof-link" data-action="proof" data-id="${ticketId}">View proof</button>`
+                    : `<a class="proof-link" href="${escapeHtml(proofHref)}" target="_blank" rel="noopener noreferrer">View proof</a>`
+                  : '<span>Not provided</span>'}
             </td>
             <td>
               <span class="status-pill ${statusClass(ticket.status)}">${ticketStatus}</span>
             </td>
             <td>
-              <button type="button" class="review-btn" data-action="review" data-id="${ticketId}">${ticket.isPasswordReset || ticket.isAdminPasswordReset ? 'Set password' : 'Review'}</button>
+              <button type="button" class="review-btn" data-action="review" data-id="${ticketId}">${isPasswordReset && !isResolved ? 'Set password' : 'Review'}</button>
             </td>
           </tr>
         `;
@@ -793,15 +952,23 @@
     function openModal(ticket, mode) {
       const isAdminPasswordReset = ticket.isAdminPasswordReset === true;
       const isPasswordReset = ticket.isPasswordReset === true || isAdminPasswordReset;
+      const isProofPreview = mode === 'proof';
+      const isResolved = String(ticket.status).toLowerCase() === 'resolved';
       const accountType = isAdminPasswordReset ? 'administrator' : 'faculty member';
-      modalTitle.textContent = mode === 'proof'
-        ? `Proof — ${ticket.id}`
+      modal.classList.toggle('proof-only', isProofPreview);
+      modalTitle.textContent = isProofPreview
+        ? 'Attachment preview'
         : isPasswordReset
-          ? `Set Password — ${ticket.id}`
+          ? isResolved
+            ? `Review Password Reset — ${ticket.id}`
+            : `Set Password — ${ticket.id}`
           : `Review Ticket — ${ticket.id}`;
       const detailsMarkup = mode === 'proof'
         ? ''
         : `<p><strong>Details:</strong></p><div class="ticket-details">${escapeHtml(ticket.details || 'No details provided.')}</div>`;
+      const attachmentMarkup = isPasswordReset
+        ? '<p><strong>Attachment:</strong> Not required</p>'
+        : ticketProofMarkup(ticket, isProofPreview);
       const replyMarkup = mode === 'proof' || isPasswordReset
         ? ''
         : `
@@ -817,30 +984,38 @@
           </section>
         `;
       const passwordResetMarkup = mode === 'review' && isPasswordReset
-        ? `
-          <section class="ticket-reply-editor">
-            <p class="ticket-reply-help">Choose a new password. It will replace the current ${accountType} password and be sent to the registered email.</p>
-            <label for="ticketNewPassword">New password</label>
-            <input class="ticket-password-input" id="ticketNewPassword" type="password" minlength="8" maxlength="72" autocomplete="new-password">
-            <p class="ticket-reply-help">Use at least 8 characters. Passwords are emailed only to the registered address.</p>
-            <p class="ticket-reply-status" id="ticketPasswordStatus" role="status" aria-live="polite"></p>
-            <div class="ticket-reply-actions">
-              <button type="button" class="btn-primary-green" id="ticketSetPasswordButton">Set password and send email</button>
-            </div>
-          </section>
-        `
+        ? isResolved
+          ? `
+            <section class="ticket-reply-editor">
+              <p class="ticket-reply-help">This password reset request has been resolved. A new password was sent to the registered email.</p>
+            </section>
+          `
+          : `
+            <section class="ticket-reply-editor">
+              <p class="ticket-reply-help">Choose a new password. It will replace the current ${accountType} password and be sent to the registered email.</p>
+              <label for="ticketNewPassword">New password</label>
+              <input class="ticket-password-input" id="ticketNewPassword" type="password" minlength="8" maxlength="72" autocomplete="new-password">
+              <p class="ticket-reply-help">Use at least 8 characters. Passwords are emailed only to the registered address.</p>
+              <p class="ticket-reply-status" id="ticketPasswordStatus" role="status" aria-live="polite"></p>
+              <div class="ticket-reply-actions">
+                <button type="button" class="btn-primary-green" id="ticketSetPasswordButton">Set password and send email</button>
+              </div>
+            </section>
+          `
         : '';
 
-      modalBody.innerHTML = `
-        <p><strong>Subject:</strong> ${escapeHtml(ticket.subject)}</p>
-        ${detailsMarkup}
-        ${isPasswordReset ? `<p><strong>Registered email:</strong> ${escapeHtml(ticket.requesterEmail || 'Not provided')}</p>` : ''}
-        <p><strong>Current Status:</strong> <span class="status-pill ${statusClass(ticket.status)}">${escapeHtml(ticket.status)}</span></p>
-        <p><strong>Attachment:</strong> ${escapeHtml(isPasswordReset ? 'Not required' : ticket.proof || 'Not provided')}</p>
-        <p><strong>Submitted:</strong> ${escapeHtml(ticket.date || 'Not provided')}</p>
-        ${replyMarkup}
-        ${passwordResetMarkup}
-      `;
+      modalBody.innerHTML = isProofPreview
+        ? attachmentMarkup
+        : `
+          <p><strong>Subject:</strong> ${escapeHtml(ticket.subject)}</p>
+          ${detailsMarkup}
+          ${isPasswordReset ? `<p><strong>Registered email:</strong> ${escapeHtml(ticket.requesterEmail || 'Not provided')}</p>` : ''}
+          <p><strong>Current Status:</strong> <span class="status-pill ${statusClass(ticket.status)}">${escapeHtml(ticket.status)}</span></p>
+          ${attachmentMarkup}
+          <p><strong>Submitted:</strong> ${escapeHtml(formatTicketDateTime(ticket.date))}</p>
+          ${replyMarkup}
+          ${passwordResetMarkup}
+        `;
 
       const isReview = mode === 'review';
       const isWithdrawn = String(ticket.status).toLowerCase() === 'withdrawn';

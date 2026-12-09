@@ -2177,6 +2177,63 @@ router.post('/getAsyncSchedules', async function(req, res) {
 });
 
 // Get tickets
+router.get('/ticketProof/:ticketId', async function(req, res) {
+    const ticketId = typeof req.params.ticketId === 'string' ? req.params.ticketId.trim() : '';
+    if (!ticketId || ticketId.length > 255) {
+        return res.status(404).json({ error: 'Proof attachment not found.' });
+    }
+
+    try {
+        const result = await pool.query(
+            'SELECT ticket_proof FROM tickets WHERE id = $1',
+            [ticketId]
+        );
+        if (!result.rows.length) {
+            return res.status(404).json({ error: 'Proof attachment not found.' });
+        }
+
+        const storedProof = String(result.rows[0].ticket_proof || '').replace(/\\/g, '/');
+        const attachmentPrefix = 'attachments/tickets/';
+        if (!storedProof.startsWith(attachmentPrefix)) {
+            return res.status(404).json({ error: 'Proof attachment not found.' });
+        }
+
+        const filename = storedProof.slice(attachmentPrefix.length);
+        const extension = path.extname(filename).toLowerCase();
+        const isAllowedExtension = Object.values(allowedAttachmentTypes)
+            .some(extensions => extensions.includes(extension));
+        if (!filename || filename.includes('/') || !isAllowedExtension) {
+            return res.status(404).json({ error: 'Proof attachment not found.' });
+        }
+
+        const filePath = path.resolve(ticketAttachmentsDirectory, filename);
+        if (path.dirname(filePath) !== path.resolve(ticketAttachmentsDirectory)) {
+            return res.status(404).json({ error: 'Proof attachment not found.' });
+        }
+
+        res.set({
+            'Cache-Control': 'private, no-store',
+            'Content-Disposition': 'inline',
+            'X-Content-Type-Options': 'nosniff'
+        });
+        res.sendFile(filePath, function(err) {
+            if (err && !res.headersSent) {
+                if (err.code !== 'ENOENT') {
+                    console.error('Unable to retrieve ticket proof attachment:', err);
+                }
+                res.status(err.code === 'ENOENT' ? 404 : 500).json({
+                    error: err.code === 'ENOENT'
+                        ? 'Proof attachment not found.'
+                        : 'Unable to retrieve the proof attachment.'
+                });
+            }
+        });
+    } catch (err) {
+        console.error('Unable to retrieve ticket proof attachment:', err);
+        res.status(500).json({ error: 'Unable to retrieve the proof attachment.' });
+    }
+});
+
 router.get('/getTickets', async function(req, res, next) {
     try {
         const result = await pool.query(`
@@ -2190,7 +2247,10 @@ router.get('/getTickets', async function(req, res, next) {
                    tickets.ticket_status,
                    tickets.ticket_subject = 'Password reset request' AS is_password_reset,
                    FALSE AS is_admin_password_reset,
-                   TO_CHAR(tickets.ticket_date, 'YYYY-MM-DD') AS ticket_date
+                   TO_CHAR(
+                       COALESCE(tickets.ticket_created_at, tickets.ticket_date::timestamp),
+                       'YYYY-MM-DD HH24:MI:SS.US'
+                   ) AS ticket_date
             FROM tickets
             JOIN users ON users.id = tickets.ticket_name
         `);
@@ -2207,7 +2267,7 @@ router.get('/getTickets', async function(req, res, next) {
                        requests.request_status AS ticket_status,
                        FALSE AS is_password_reset,
                        TRUE AS is_admin_password_reset,
-                       TO_CHAR(requests.created_at, 'YYYY-MM-DD') AS ticket_date
+                       TO_CHAR(requests.created_at, 'YYYY-MM-DD HH24:MI:SS.US') AS ticket_date
                 FROM admin_password_reset_requests AS requests
                 JOIN admins ON admins.id = requests.admin_id
                 ORDER BY requests.created_at DESC, requests.id DESC
