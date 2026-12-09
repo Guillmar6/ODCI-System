@@ -1,1656 +1,727 @@
-<main class="schedule-page">
-  <header class="schedule-page-header">
-    <div>
-      <p class="schedule-breadcrumb"><%= role === 'superAdmin' ? 'SUPER ADMIN' : 'ADMIN' %> / SCHEDULE LOGS</p>
-      <h1>Schedule Logs</h1>
-      <p class="schedule-page-description">Track assigned schedules and faculty submissions by week.</p>
-    </div>
-    <% if (role === 'superAdmin') { %>
-      <button type="button" class="assign-schedule-button" id="assignScheduleButton">+ Assign schedule</button>
-    <% } %>
-  </header>
+<div id="activity-audit-logs-container">
+  <div class="aal-header">
+    <div class="aal-breadcrumb"><%= role === 'superAdmin' ? 'SUPER ADMIN' : 'ADMIN' %> / ACTIVITY LOGS</div>
+    <h1>Activity Audit Logs</h1>
+    <p class="aal-subtitle">A traceable record of asynchronous activity submissions.</p>
+  </div>
 
-  <section class="schedule-card" aria-labelledby="scheduleCardTitle">
-    <div class="schedule-card-heading">
-      <div>
-        <h2 id="scheduleCardTitle">Faculty asynchronous activity schedule</h2>
-        <p id="academicTermLabel"></p>
+  <section class="aal-card" aria-labelledby="auditLogsHeading">
+    <div class="aal-toolbar">
+      <div class="aal-toolbar-left">
+        <h2 id="auditLogsHeading" class="aal-sr-only">Audit Log Entries</h2>
+        <input
+          type="search"
+          id="aalSearchInput"
+          class="aal-search"
+          placeholder="Search faculty, activity, or course..."
+          aria-label="Search audit logs"
+        />
       </div>
-      <div class="period-summary">
-        <strong id="selectedMonthLabel"></strong>
-        <span id="selectedWeekLabel">All weeks</span>
-      </div>
-    </div>
 
-    <div class="schedule-filters">
-      <div class="filter-row">
-        <span class="filter-label">Department</span>
-        <div class="filter-options" id="departmentFilters" aria-label="Filter by department">
-          <span class="filter-loading">Loading departments...</span>
-        </div>
-      </div>
-      <div class="filter-row">
-        <label class="filter-label" for="monthSelect">Month</label>
-        <select class="filter-select" id="monthSelect"></select>
-      </div>
-      <div class="filter-row">
-        <label class="filter-label" for="yearSelect">Year</label>
-        <select class="filter-select" id="yearSelect"></select>
-      </div>
-      <div class="filter-row">
-        <span class="filter-label">Week</span>
-        <div class="filter-options" id="weekFilters" aria-label="Filter by week"></div>
-      </div>
-      <div class="schedule-legend" aria-label="Schedule status legend">
-        <span><i class="legend-marker assigned-marker">•</i>Assigned schedule</span>
-        <span><i class="legend-marker unassigned-marker">−</i>No assigned async</span>
-        <span><i class="legend-marker done-marker">✓</i>Submitted / Done</span>
-        <span><i class="legend-marker late-marker">!</i>Late / Missing</span>
+      <div class="aal-toolbar-right">
+        <button type="button" class="aal-btn-secondary" id="aalRefreshBtn">Refresh</button>
+        <button type="button" class="aal-btn-secondary" id="aalExportBtn">Export CSV</button>
       </div>
     </div>
 
-    <div class="schedule-table-scroll">
-      <table class="schedule-table">
+    <div class="aal-table-wrap">
+      <table class="aal-table">
         <thead>
-          <tr id="weekHeader"></tr>
-          <tr id="dayHeader"></tr>
+          <tr>
+            <th>FACULTY</th>
+            <th>ASYNC ACTIVITY</th>
+            <th>ACTIVITY DATE</th>
+            <th>SUBMITTED AT</th>
+          </tr>
         </thead>
-        <tbody id="scheduleTableBody">
-          <tr><td class="table-message" colspan="8">Loading schedule logs...</td></tr>
+        <tbody id="aalTableBody">
+          <tr><td colspan="4" class="aal-empty">Loading audit logs...</td></tr>
         </tbody>
       </table>
     </div>
-    <footer class="schedule-card-footer">
-      <span id="scheduleStatus" role="status" aria-live="polite">Loading schedule logs...</span>
-      <button type="button" class="load-more-button" id="loadMoreButton">Load more faculty</button>
-    </footer>
+
+    <div class="aal-footer">
+      <span id="aalShowingSummary">Loading audit logs...</span>
+      <span class="aal-hint">Select a row to view submission details</span>
+      <button type="button" class="aal-btn-secondary" id="aalLoadMoreBtn" hidden>Load more</button>
+    </div>
+    <div class="aal-status" id="aalStatus" role="status" aria-live="polite"></div>
   </section>
-</main>
 
-<dialog id="activityDetailsDialog" class="schedule-dialog" aria-labelledby="activityDetailsTitle">
-  <div class="dialog-header">
-    <div>
-      <h2 id="activityDetailsTitle">Activity details</h2>
-      <p>Schedule and submissions for this activity date.</p>
+  <!-- Audit Detail Modal -->
+  <div class="aal-modal-backdrop" id="aalDetailModal" aria-hidden="true">
+    <div class="aal-modal" role="dialog" aria-modal="true" aria-labelledby="aalModalTitle">
+      <div class="aal-modal-header">
+        <div>
+          <span class="aal-modal-tag" id="aalModalTag">AUDIT RECORD</span>
+          <h3 id="aalModalTitle">Event Details</h3>
+        </div>
+        <button type="button" class="aal-modal-close" id="aalModalCloseBtn" aria-label="Close modal">&times;</button>
+      </div>
+      <div class="aal-modal-body" id="aalModalBody"></div>
+      <div class="aal-modal-footer">
+        <button type="button" class="aal-btn-primary" id="aalModalDoneBtn">Close</button>
+      </div>
     </div>
-    <button type="button" class="dialog-close" id="activityDetailsClose" aria-label="Close activity details">&times;</button>
   </div>
-  <div id="activityDetailsContent" class="dialog-content"></div>
-</dialog>
-
-<% if (role === 'superAdmin') { %>
-  <dialog id="assignScheduleDialog" class="schedule-dialog assign-dialog" aria-labelledby="assignScheduleTitle">
-    <div class="dialog-header">
-      <div>
-        <h2 id="assignScheduleTitle">Assign schedule</h2>
-        <p>Assign a recurring weekly schedule or one specific activity date.</p>
-      </div>
-      <button type="button" class="dialog-close" id="assignScheduleClose" aria-label="Close assign schedule">&times;</button>
-    </div>
-    <form id="assignScheduleForm" class="assign-form">
-      <label>
-        Faculty member
-        <select id="assignFacultySelect" required>
-          <option value="">Choose faculty</option>
-        </select>
-      </label>
-      <fieldset class="assign-type-fieldset">
-        <legend>Assignment type</legend>
-        <label class="assign-type-option">
-          <input type="radio" name="assignScheduleType" value="recurring" checked>
-          Recurring weekly
-        </label>
-        <label class="assign-type-option">
-          <input type="radio" name="assignScheduleType" value="specificDate">
-          Specific date only
-        </label>
-      </fieldset>
-      <div class="assign-form-row" id="recurringScheduleFields">
-        <label>
-          Academic year
-          <input type="number" id="assignYearInput" min="1900" max="9999" required>
-        </label>
-        <label>
-          Weekday
-          <select id="assignDaySelect" required>
-            <option value="">Choose a day</option>
-            <option>Monday</option>
-            <option>Tuesday</option>
-            <option>Wednesday</option>
-            <option>Thursday</option>
-            <option>Friday</option>
-            <option>Saturday</option>
-            <option>Sunday</option>
-          </select>
-        </label>
-      </div>
-      <label id="specificDateField" hidden>
-        Activity date
-        <input type="date" id="assignSpecificDateInput">
-      </label>
-      <div class="assign-form-row">
-        <label>
-          Start time
-          <input type="time" id="assignStartInput" required>
-        </label>
-        <label>
-          End time
-          <input type="time" id="assignEndInput" required>
-        </label>
-      </div>
-      <label>
-        Schedule / activity
-        <textarea id="assignDescriptionInput" maxlength="500" rows="3" required></textarea>
-      </label>
-      <p class="assign-status" id="assignScheduleStatus" role="status" aria-live="polite"></p>
-      <div class="assign-form-actions">
-        <button type="button" class="cancel-button" id="assignScheduleCancel">Cancel</button>
-        <button type="submit" class="assign-schedule-button" id="assignScheduleSubmit">Assign schedule</button>
-      </div>
-    </form>
-  </dialog>
-<% } %>
+</div>
 
 <style>
-  .schedule-page,
-  .schedule-page *,
-  .schedule-dialog,
-  .schedule-dialog * {
+  :root {
+    --aal-bg: #f6f7f4;
+    --aal-surface: #ffffff;
+    --aal-header-bg: #eef1ea;
+    --aal-border: #e3e7de;
+    --aal-input-border: #d5dbd0;
+    --aal-text: #1c241e;
+    --aal-strong: #151b17;
+    --aal-muted: #687069;
+    --aal-placeholder: #9ba29c;
+    --aal-green: #18794e;
+    --aal-green-hover: #135f3d;
+    --aal-green-soft: #e7f5ee;
+    --aal-green-border: #97ceb2;
+    --aal-blue: #1d4ed8;
+    --aal-blue-soft: #eff6ff;
+  }
+
+  #activity-audit-logs-container * {
     box-sizing: border-box;
-    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: system-ui, -apple-system, 'Inter', sans-serif;
   }
 
-  .schedule-page {
-    --schedule-green: #176b43;
-    --schedule-green-dark: #124e34;
-    --schedule-bg: #f4f6f2;
-    --schedule-border: #dce3db;
-    --schedule-text: #26342c;
-    --schedule-muted: #607066;
-    --faculty-column-width: 220px;
-    --department-column-width: 125px;
-    min-height: 100%;
-    padding: 32px clamp(18px, 4vw, 56px);
-    background: var(--schedule-bg);
-    color: var(--schedule-text);
+  #activity-audit-logs-container {
+    background-color: var(--aal-bg);
+    color: var(--aal-text);
+    padding: 36px 56px 48px;
+    min-height: 100vh;
   }
 
-  .schedule-page-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 20px;
+  .aal-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* Header */
+  .aal-header {
     margin-bottom: 24px;
   }
 
-  .schedule-page-header h1 {
-    margin: 0;
-    color: #23332a;
-    font-family: Georgia, "Times New Roman", serif;
-    font-size: clamp(1.6rem, 3vw, 2rem);
-    font-weight: 500;
-    letter-spacing: -0.025em;
-    line-height: 1.15;
-  }
-
-  .schedule-breadcrumb {
-    margin: 0 0 7px;
-    color: #52685b;
-    font-size: 0.62rem;
+  .aal-breadcrumb {
+    font-size: 0.72rem;
     font-weight: 700;
-    letter-spacing: 0.13em;
+    letter-spacing: 0.06em;
+    color: var(--aal-muted);
+    text-transform: uppercase;
+    margin-bottom: 6px;
   }
 
-  .schedule-page-description {
-    margin: 7px 0 0;
-    color: var(--schedule-muted);
-    font-size: 0.94rem;
+  .aal-header h1 {
+    margin: 0;
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 2rem;
+    font-weight: 700;
+    color: var(--aal-strong);
+    letter-spacing: -0.015em;
+    line-height: 1.2;
   }
 
-  .assign-schedule-button {
-    min-height: 42px;
-    padding: 0 14px;
-    border: 1px solid var(--schedule-green);
-    border-radius: 5px;
-    background: var(--schedule-green);
-    color: #fff;
-    font-size: 0.88rem;
-    font-weight: 600;
-    cursor: pointer;
+  .aal-subtitle {
+    margin: 6px 0 0;
+    font-size: 0.92rem;
+    color: var(--aal-muted);
   }
 
-  .assign-schedule-button:hover {
-    background: var(--schedule-green-dark);
-    border-color: var(--schedule-green-dark);
-  }
-
-  .schedule-card {
+  /* Card Container */
+  .aal-card {
+    background-color: var(--aal-surface);
+    border: 1px solid var(--aal-border);
+    border-radius: 10px;
+    box-shadow: 0 1px 3px rgba(21, 27, 23, 0.03);
     overflow: hidden;
-    border: 1px solid var(--schedule-border);
-    border-radius: 12px;
-    background: #fff;
-    box-shadow: 0 5px 18px rgb(15 23 42 / 5%);
   }
 
-  .schedule-card-heading {
+  /* Search and actions */
+  .aal-toolbar {
     display: flex;
     justify-content: space-between;
-    align-items: flex-start;
-    gap: 20px;
-    padding: 18px 20px 12px;
-  }
-
-  .schedule-card-heading h2 {
-    margin: 0;
-    font-size: 1.1rem;
-    font-weight: 650;
-  }
-
-  .schedule-card-heading p {
-    margin: 4px 0 0;
-    color: var(--schedule-muted);
-    font-size: 0.84rem;
-  }
-
-  .period-summary {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: 3px;
-    padding-top: 1px;
-    color: var(--schedule-green);
-    text-align: right;
-  }
-
-  .period-summary strong {
-    font-size: 0.94rem;
-  }
-
-  .period-summary span {
-    color: var(--schedule-muted);
-    font-size: 0.76rem;
-  }
-
-  .schedule-filters {
-    padding: 0 16px 12px;
-  }
-
-  .filter-row {
-    display: grid;
-    grid-template-columns: 90px minmax(0, 1fr);
     align-items: center;
-    gap: 10px;
-    min-height: 44px;
-  }
-
-  .filter-label {
-    font-size: 0.84rem;
-    font-weight: 650;
-  }
-
-  .filter-options {
-    display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
+    gap: 12px;
+    padding: 14px 24px;
+    background-color: #fafbf9;
+    border-bottom: 1px solid var(--aal-border);
   }
 
-  .filter-button {
-    min-height: 36px;
+  .aal-toolbar-left,
+  .aal-toolbar-right {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .aal-search {
+    height: 36px;
+    min-width: 230px;
     padding: 0 12px;
-    border: 1px solid var(--schedule-border);
-    border-radius: 4px;
-    background: #fff;
-    color: #52665a;
-    font-size: 0.82rem;
-    white-space: nowrap;
-    cursor: pointer;
-  }
-
-  .filter-button:hover {
-    border-color: #9abbab;
-  }
-
-  .filter-button.is-active {
-    border-color: #91bda4;
-    background: #e9f2eb;
-    color: var(--schedule-green);
-    font-weight: 650;
-  }
-
-  .filter-button:disabled {
-    opacity: 0.55;
-    cursor: wait;
-  }
-
-  .filter-select {
-    width: fit-content;
-    min-height: 36px;
-    padding: 0 32px 0 12px;
-    border: 1px solid #91bda4;
-    border-radius: 4px;
-    background-color: #e9f2eb;
-    color: var(--schedule-green);
-    font-size: 0.82rem;
-    font-weight: 650;
-    cursor: pointer;
-  }
-
-  .filter-select:focus-visible {
-    outline: 2px solid var(--schedule-green);
-    outline-offset: 2px;
-  }
-
-  .filter-loading {
-    color: var(--schedule-muted);
+    border: 1px solid var(--aal-input-border);
+    border-radius: 7px;
+    background-color: var(--aal-surface);
+    color: var(--aal-text);
     font-size: 0.84rem;
   }
 
-  .schedule-legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 18px;
-    margin-top: 6px;
-    color: var(--schedule-muted);
-    font-size: 0.76rem;
+  .aal-search::placeholder {
+    color: var(--aal-placeholder);
   }
 
-  .schedule-legend span {
-    display: inline-flex;
-    align-items: center;
-    gap: 5px;
+  .aal-search:focus {
+    outline: none;
+    border-color: var(--aal-green);
+    box-shadow: 0 0 0 3px rgba(24, 121, 78, 0.12);
   }
 
-  .legend-marker {
-    display: inline-flex;
-    width: 17px;
-    height: 17px;
-    align-items: center;
-    justify-content: center;
-    border-radius: 3px;
-    font-size: 0.84rem;
-    font-style: normal;
-    font-weight: 700;
-    line-height: 1;
-  }
-
-  .assigned-marker {
-    background: #c4def7;
-    color: #23689b;
-  }
-
-  .unassigned-marker {
-    background: #f0f3ef;
-    color: #87958a;
-  }
-
-  .done-marker {
-    background: #bce3cc;
-    color: #176b43;
-  }
-
-  .late-marker {
-    background: #f7c9c4;
-    color: #b5453c;
-  }
-
-  .schedule-table-scroll {
-    width: 100%;
-    max-height: min(68vh, 760px);
-    overflow: auto;
-    border-top: 1px solid #e4e9e3;
-    scrollbar-color: #b6c2b9 #f1f4f0;
-    scrollbar-width: thin;
-  }
-
-  .schedule-table {
-    width: max-content;
-    min-width: 100%;
-    border-collapse: separate;
-    border-spacing: 0;
-    table-layout: fixed;
-  }
-
-  .schedule-table th,
-  .schedule-table td {
-    height: 48px;
-    padding: 7px 5px;
-    border-right: 1px solid #e0e6df;
-    border-bottom: 1px solid #e0e6df;
-    text-align: center;
-  }
-
-  .schedule-table thead th {
-    position: sticky;
-    z-index: 2;
-    background: #edf3eb;
-    color: #43584a;
+  .aal-btn-secondary {
+    height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--aal-input-border);
+    border-radius: 7px;
+    background-color: var(--aal-surface);
+    color: var(--aal-text);
+    font-size: 0.82rem;
     font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
   }
 
-  .schedule-table thead tr:first-child th {
-    top: 0;
-    height: 42px;
-    color: var(--schedule-green);
-    font-size: 0.76rem;
+  .aal-btn-secondary:hover:not(:disabled) {
+    background-color: #f0f3ed;
   }
 
-  .schedule-table thead tr:nth-child(2) th {
-    top: 42px;
-    height: 42px;
-    background: #f5f8f3;
-    font-size: 0.68rem;
+  .aal-btn-secondary:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
   }
 
-  .schedule-table .fixed-faculty-column {
-    left: 0;
-    width: var(--faculty-column-width);
-    min-width: var(--faculty-column-width);
-    max-width: var(--faculty-column-width);
-    text-align: left;
+  .aal-btn-primary {
+    height: 36px;
+    padding: 0 16px;
+    border: none;
+    border-radius: 7px;
+    background-color: var(--aal-green);
+    color: #ffffff;
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
   }
 
-  .schedule-table .fixed-department-column {
-    left: var(--faculty-column-width);
-    width: var(--department-column-width);
-    min-width: var(--department-column-width);
-    max-width: var(--department-column-width);
-    text-align: left;
+  .aal-btn-primary:hover {
+    background-color: var(--aal-green-hover);
   }
 
-  .schedule-table .faculty-group-column {
-    left: 0;
-    width: calc(var(--faculty-column-width) + var(--department-column-width));
-    min-width: calc(var(--faculty-column-width) + var(--department-column-width));
-    text-align: left;
+  /* Table */
+  .aal-table-wrap {
+    width: 100%;
+    overflow-x: auto;
   }
 
-  .schedule-table thead .fixed-faculty-column,
-  .schedule-table thead .fixed-department-column,
-  .schedule-table thead .faculty-group-column {
-    z-index: 5;
-    background: #edf3eb;
+  .aal-table {
+    width: 100%;
+    border-collapse: collapse;
+    min-width: 850px;
   }
 
-  .schedule-table thead tr:nth-child(2) .fixed-faculty-column,
-  .schedule-table thead tr:nth-child(2) .fixed-department-column {
-    top: 42px;
-    background: #f5f8f3;
-  }
-
-  .schedule-table thead .faculty-group-column,
-  .schedule-table thead .fixed-faculty-column,
-  .schedule-table thead .fixed-department-column {
-    padding-left: 12px;
-  }
-
-  .week-header-label {
-    display: block;
-    font-size: 0.76rem;
-  }
-
-  .week-header-range {
-    display: block;
-    margin-top: 2px;
-    color: #6a796f;
-    font-size: 0.62rem;
-    font-weight: 500;
-    text-transform: uppercase;
-  }
-
-  .day-header-label {
-    display: block;
-    color: #5e7064;
-    font-size: 0.62rem;
-    text-transform: uppercase;
-  }
-
-  .day-header-number {
-    display: block;
-    margin-top: 1px;
-    color: #27382e;
+  .aal-table thead th {
+    background-color: var(--aal-header-bg);
+    color: #5c655e;
     font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    text-align: left;
+    padding: 13px 24px;
+    border-bottom: 1px solid var(--aal-border);
   }
 
-  .schedule-table tbody .fixed-faculty-column,
-  .schedule-table tbody .fixed-department-column {
-    position: sticky;
-    z-index: 3;
-    height: 48px;
-    padding: 7px 12px;
-    background: #fff;
+  .aal-table tbody tr {
+    cursor: pointer;
+    transition: background-color 0.12s ease;
   }
 
-  .schedule-table tbody tr:nth-child(even) .fixed-faculty-column,
-  .schedule-table tbody tr:nth-child(even) .fixed-department-column,
-  .schedule-table tbody tr:nth-child(even) td {
-    background: #fafbf9;
+  .aal-table tbody tr:focus {
+    outline: 2px solid var(--aal-green);
+    outline-offset: -2px;
   }
 
-  .schedule-table tbody tr:hover .fixed-faculty-column,
-  .schedule-table tbody tr:hover .fixed-department-column,
-  .schedule-table tbody tr:hover td {
-    background: #f2f7f1;
+  .aal-table tbody tr:hover {
+    background-color: #fafbf9;
   }
 
-  .faculty-name {
-    display: block;
-    overflow: hidden;
-    color: #2d3d33;
-    font-size: 0.88rem;
-    font-weight: 650;
-    text-overflow: ellipsis;
+  .aal-table tbody td {
+    padding: 18px 24px;
+    font-size: 0.9rem;
+    color: var(--aal-text);
+    border-bottom: 1px solid #edf0ea;
+    vertical-align: middle;
+  }
+
+  .aal-table tbody td:nth-last-child(-n+2) {
+    color: var(--aal-muted);
+    font-size: 0.86rem;
     white-space: nowrap;
   }
 
-  .department-name {
-    display: block;
-    overflow: hidden;
-    color: #52665a;
+  .aal-actor-name {
+    font-weight: 500;
+    color: var(--aal-strong);
+  }
+
+  .aal-subject-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .aal-pill {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+  }
+
+  .aal-pill.submission {
+    background-color: var(--aal-green-soft);
+    color: var(--aal-green);
+  }
+
+  .aal-pill.review {
+    background-color: var(--aal-blue-soft);
+    color: var(--aal-blue);
+  }
+
+  /* Footer */
+  .aal-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 15px 24px;
     font-size: 0.84rem;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    color: var(--aal-muted);
+    background-color: var(--aal-surface);
   }
 
-  .schedule-table td.day-cell {
-    width: 40px;
-    min-width: 40px;
-    height: 48px;
-    padding: 5px 3px;
+  .aal-status {
+    min-height: 8px;
+    padding: 0 24px 12px;
+    color: var(--aal-muted);
+    font-size: 0.82rem;
   }
 
-  .day-status {
-    display: inline-flex;
-    width: 30px;
-    height: 30px;
+  .aal-status.error {
+    color: #b42318;
+  }
+
+  .aal-empty {
+    text-align: center;
+    color: var(--aal-muted);
+    padding: 28px !important;
+  }
+
+  .aal-hint {
+    font-size: 0.78rem;
+  }
+
+  /* Modal */
+  .aal-modal-backdrop {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(18, 25, 20, 0.45);
     align-items: center;
     justify-content: center;
-    padding: 0;
-    border: 1px solid #dfe6df;
-    border-radius: 4px;
-    background: transparent;
-    color: #75867a;
-    font-size: 1rem;
-    font-weight: 700;
-    cursor: pointer;
+    padding: 16px;
+    z-index: 1000;
   }
 
-  .day-status:hover,
-  .day-status:focus-visible {
-    outline: 2px solid #7ba88c;
-    outline-offset: 1px;
-  }
-
-  .day-status.status-assigned {
-    border-color: #b9d8f4;
-    background: #c5def7;
-    color: #246a9d;
-  }
-
-  .day-status.status-unassigned {
-    border-color: transparent;
-    background: #f0f3ef;
-    color: #93a096;
-  }
-
-  .day-status.status-done {
-    border-color: #b6dfc5;
-    background: #bce3cc;
-    color: #176b43;
-  }
-
-  .day-status.status-late {
-    border-color: #f0c0ba;
-    background: #f7c9c4;
-    color: #b5453c;
-  }
-
-  .day-status.status-pending {
-    border-color: #dfe6df;
-    background: #f7f9f6;
-    color: #8a968e;
-    cursor: wait;
-  }
-
-  .table-message {
-    height: 70px !important;
-    color: var(--schedule-muted);
-    font-size: 0.88rem;
-    text-align: left !important;
-    padding-left: 14px !important;
-  }
-
-  .schedule-card-footer {
+  .aal-modal-backdrop.open {
     display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-height: 48px;
-    padding: 8px 14px;
-    background: #fbfcfa;
   }
 
-  #scheduleStatus {
-    color: var(--schedule-muted);
-    font-size: 0.84rem;
-  }
-
-  #scheduleStatus.is-error {
-    color: #b5453c;
-  }
-
-  .load-more-button,
-  .cancel-button {
-    min-height: 40px;
-    padding: 0 18px;
-    border: 1px solid var(--schedule-border);
-    border-radius: 8px;
-    background: #fff;
-    color: #42564a;
-    font-size: 0.86rem;
-    cursor: pointer;
-  }
-
-  .load-more-button:hover,
-  .cancel-button:hover {
-    background: #f0f4ef;
-  }
-
-  .load-more-button:disabled {
-    cursor: default;
-    opacity: 0.5;
-  }
-
-  .schedule-dialog {
-    width: min(560px, calc(100vw - 28px));
-    max-width: none;
-    max-height: min(85vh, 760px);
-    margin: auto;
-    padding: 0;
-    overflow: hidden;
-    border: 1px solid var(--schedule-border);
-    border-radius: 9px;
-    background: #fff;
-    color: var(--schedule-text);
-    box-shadow: 0 18px 55px rgb(22 42 29 / 25%);
-  }
-
-  .schedule-dialog::backdrop {
-    background: rgb(25 39 30 / 48%);
-  }
-
-  .dialog-header {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 16px 18px;
-    border-bottom: 1px solid var(--schedule-border);
-    background: #f2f6f0;
-  }
-
-  .dialog-header h2 {
-    margin: 0;
-    font-size: 1rem;
-  }
-
-  .dialog-header p {
-    margin: 4px 0 0;
-    color: var(--schedule-muted);
-    font-size: 0.72rem;
-  }
-
-  .dialog-close {
-    width: 30px;
-    height: 30px;
-    border: 1px solid var(--schedule-border);
-    border-radius: 4px;
-    background: #fff;
-    color: #52645a;
-    font-size: 1.2rem;
-    line-height: 1;
-    cursor: pointer;
-  }
-
-  .dialog-content {
-    max-height: calc(85vh - 65px);
-    overflow: auto;
-    padding: 16px 18px;
-  }
-
-  .detail-section + .detail-section {
-    margin-top: 18px;
-  }
-
-  .detail-section h3 {
-    margin: 0 0 8px;
-    font-size: 0.85rem;
-  }
-
-  .detail-empty {
-    margin: 0;
-    color: var(--schedule-muted);
-    font-size: 0.76rem;
-  }
-
-  .detail-entry,
-  .submission-card {
-    margin-top: 7px;
-    padding: 10px 12px;
-    border: 1px solid #e0e7df;
-    border-radius: 5px;
-    background: #fafbf9;
-  }
-
-  .detail-entry strong {
-    color: var(--schedule-green);
-    font-size: 0.76rem;
-  }
-
-  .detail-entry p,
-  .submission-meta {
-    margin: 4px 0 0;
-    color: var(--schedule-muted);
-    font-size: 0.73rem;
-    white-space: pre-line;
-  }
-
-  .submission-heading {
-    display: flex;
-    justify-content: space-between;
-    gap: 10px;
-  }
-
-  .submission-heading h4 {
-    margin: 0;
-    font-size: 0.77rem;
-  }
-
-  .submission-timing {
-    flex: 0 0 auto;
-    font-size: 0.68rem;
-    font-weight: 700;
-  }
-
-  .submission-timing.on-time {
-    color: var(--schedule-green);
-  }
-
-  .submission-timing.late {
-    color: #b5453c;
-  }
-
-  .detail-error {
-    color: #b5453c;
-  }
-
-  .assign-form {
-    display: grid;
-    gap: 12px;
-    overflow: auto;
-    max-height: calc(85vh - 68px);
-    padding: 16px 18px;
-  }
-
-  .assign-form [hidden] {
-    display: none !important;
-  }
-
-  .assign-form label {
-    display: grid;
-    gap: 5px;
-    color: #405348;
-    font-size: 0.72rem;
-    font-weight: 650;
-  }
-
-  .assign-type-fieldset {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 18px;
-    margin: 0;
-    padding: 9px 11px 11px;
-    border: 1px solid #d3ddd3;
-    border-radius: 4px;
-  }
-
-  .assign-type-fieldset legend {
-    padding: 0 4px;
-    color: #405348;
-    font-size: 0.72rem;
-    font-weight: 650;
-  }
-
-  .assign-form label.assign-type-option {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .assign-type-option input {
-    width: auto;
-    min-height: 0;
-    margin: 0;
-    accent-color: var(--schedule-green);
-  }
-
-  .assign-form input,
-  .assign-form select,
-  .assign-form textarea {
+  .aal-modal {
     width: 100%;
-    min-height: 36px;
-    padding: 7px 9px;
-    border: 1px solid #d3ddd3;
-    border-radius: 4px;
-    background: #fff;
-    color: var(--schedule-text);
-    font-size: 0.75rem;
+    max-width: 480px;
+    background: var(--aal-surface);
+    border: 1px solid var(--aal-border);
+    border-radius: 10px;
+    box-shadow: 0 18px 40px rgba(18, 25, 20, 0.18);
+    overflow: hidden;
   }
 
-  .assign-form textarea {
-    resize: vertical;
+  .aal-modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--aal-border);
   }
 
-  .assign-form input:focus,
-  .assign-form select:focus,
-  .assign-form textarea:focus {
-    outline: 2px solid #8bb79a;
-    outline-offset: 1px;
+  .aal-modal-tag {
+    display: block;
+    font-size: 0.72rem;
+    font-weight: 700;
+    letter-spacing: 0.05em;
+    color: var(--aal-muted);
+    margin-bottom: 3px;
   }
 
-  .assign-form-row {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 10px;
-  }
-
-  .assign-status {
-    min-height: 16px;
+  .aal-modal-header h3 {
     margin: 0;
-    color: var(--schedule-muted);
-    font-size: 0.7rem;
+    font-size: 1.06rem;
+    font-weight: 700;
+    color: var(--aal-strong);
   }
 
-  .assign-status.is-error {
-    color: #b5453c;
+  .aal-modal-close {
+    background: none;
+    border: none;
+    font-size: 1.4rem;
+    line-height: 1;
+    color: var(--aal-muted);
+    cursor: pointer;
+    padding: 0 4px;
   }
 
-  .assign-form-actions {
+  .aal-modal-body {
+    padding: 18px 22px;
+    font-size: 0.88rem;
+    line-height: 1.55;
+  }
+
+  .aal-modal-row {
+    margin-bottom: 10px;
+  }
+
+  .aal-modal-row strong {
+    color: var(--aal-strong);
+  }
+
+  .aal-modal-footer {
     display: flex;
     justify-content: flex-end;
-    gap: 8px;
+    padding: 14px 22px;
+    background: #fafbf9;
+    border-top: 1px solid var(--aal-border);
   }
 
-  @media (max-width: 720px) {
-    .schedule-page {
-      --faculty-column-width: 175px;
-      --department-column-width: 105px;
-      padding: 18px 12px 26px;
+  @media (max-width: 820px) {
+    #activity-audit-logs-container {
+      padding: 20px;
     }
-
-    .schedule-page-header {
-      align-items: flex-start;
+    .aal-toolbar,
+    .aal-table thead th,
+    .aal-table tbody td,
+    .aal-footer {
+      padding-left: 16px;
+      padding-right: 16px;
     }
-
-    .schedule-page-description {
-      max-width: 280px;
-    }
-
-    .assign-schedule-button {
-      flex: 0 0 auto;
-      padding: 0 9px;
-      font-size: 0.82rem;
-    }
-
-    .schedule-card-heading {
-      padding: 13px 12px 8px;
-    }
-
-    .schedule-filters {
-      padding: 0 12px 10px;
-    }
-
-    .filter-row {
-      grid-template-columns: 60px minmax(0, 1fr);
-      gap: 6px;
-    }
-
-    .filter-button {
-      min-height: 34px;
-      padding: 0 9px;
-      font-size: 0.76rem;
-    }
-
-    .filter-select {
-      min-height: 34px;
-      padding: 0 28px 0 9px;
-      font-size: 0.76rem;
-    }
-
-    .schedule-legend {
-      gap: 7px 12px;
-    }
-
-    .schedule-table td.day-cell {
-      width: 36px;
-      min-width: 36px;
-    }
-
-    .day-status {
-      width: 27px;
-      height: 27px;
-    }
-  }
-
-  @media (max-width: 460px) {
-    .schedule-page-header {
-      flex-direction: column;
-      gap: 12px;
-    }
-
-    .schedule-card-heading h2 {
-      font-size: 0.96rem;
-    }
-
-    .period-summary strong {
-      font-size: 0.82rem;
+    .aal-search {
+      min-width: 100%;
     }
   }
 </style>
 
 <script>
   (function () {
-    const tableBody = document.getElementById('scheduleTableBody');
-    const weekHeader = document.getElementById('weekHeader');
-    const dayHeader = document.getElementById('dayHeader');
-    const departmentFilters = document.getElementById('departmentFilters');
-    const monthSelect = document.getElementById('monthSelect');
-    const yearSelect = document.getElementById('yearSelect');
-    const weekFilters = document.getElementById('weekFilters');
-    const periodLabel = document.getElementById('selectedMonthLabel');
-    const weekLabel = document.getElementById('selectedWeekLabel');
-    const termLabel = document.getElementById('academicTermLabel');
-    const statusElement = document.getElementById('scheduleStatus');
-    const loadMoreButton = document.getElementById('loadMoreButton');
-    const detailsDialog = document.getElementById('activityDetailsDialog');
-    const detailsTitle = document.getElementById('activityDetailsTitle');
-    const detailsContent = document.getElementById('activityDetailsContent');
-    const detailsClose = document.getElementById('activityDetailsClose');
-    const assignButton = document.getElementById('assignScheduleButton');
-    const assignDialog = document.getElementById('assignScheduleDialog');
-    const assignForm = document.getElementById('assignScheduleForm');
-    const assignStatus = document.getElementById('assignScheduleStatus');
-    const assignSubmit = document.getElementById('assignScheduleSubmit');
-    const facultySelect = document.getElementById('assignFacultySelect');
-    const assignYearInput = document.getElementById('assignYearInput');
-    const assignDaySelect = document.getElementById('assignDaySelect');
-    const assignSpecificDateInput = document.getElementById('assignSpecificDateInput');
-    const recurringScheduleFields = document.getElementById('recurringScheduleFields');
-    const specificDateField = document.getElementById('specificDateField');
-    const assignTypeInputs = Array.from(document.querySelectorAll('input[name="assignScheduleType"]'));
-    const assignScheduleClose = document.getElementById('assignScheduleClose');
-    const assignScheduleCancel = document.getElementById('assignScheduleCancel');
-    const monthNames = [
-      'January', 'February', 'March', 'April', 'May', 'June',
-      'July', 'August', 'September', 'October', 'November', 'December'
-    ];
-    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-
-    let selectedMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-    let selectedWeek = null;
-    let selectedDepartment = null;
-    let loadedUsers = [];
-    let submissionStatuses = new Map();
-    let hasMore = true;
+    const pageSize = 25;
+    const endpoint = '/apiAuth/getActivityAuditLogs';
+    let logs = [];
+    let total = 0;
+    let offset = 0;
+    let hasMore = false;
     let isLoading = false;
-    let departmentsLoaded = false;
-    let facultyLoaded = false;
-    let statusRequestId = 0;
-    let reloadAfterCurrent = false;
+    let isExporting = false;
+    let reloadRequested = false;
+    let searchTimer;
+    let lastFocusedRow;
 
-    function dateKey(date) {
-      return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}-${String(date.getUTCDate()).padStart(2, '0')}`;
-    }
+    const tableBody = document.getElementById('aalTableBody');
+    const showingSummary = document.getElementById('aalShowingSummary');
+    const status = document.getElementById('aalStatus');
+    const searchInput = document.getElementById('aalSearchInput');
+    const exportBtn = document.getElementById('aalExportBtn');
+    const refreshBtn = document.getElementById('aalRefreshBtn');
+    const loadMoreBtn = document.getElementById('aalLoadMoreBtn');
 
-    function localDateKey(date) {
-      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-    }
-
-    function getMonthWeeks() {
-      const monthStart = new Date(Date.UTC(selectedMonth.getFullYear(), selectedMonth.getMonth(), 1));
-      const monthEnd = new Date(Date.UTC(selectedMonth.getFullYear(), selectedMonth.getMonth() + 1, 0));
-      const firstMonday = new Date(monthStart);
-      const daysSinceMonday = (firstMonday.getUTCDay() + 6) % 7;
-      firstMonday.setUTCDate(firstMonday.getUTCDate() - daysSinceMonday);
-
-      const weeks = [];
-      for (let weekStart = new Date(firstMonday); weekStart <= monthEnd; weekStart.setUTCDate(weekStart.getUTCDate() + 7)) {
-        const days = weekdays.map((_, index) => {
-          const date = new Date(weekStart);
-          date.setUTCDate(date.getUTCDate() + index);
-          return {
-            date,
-            activityDate: dateKey(date),
-            weekday: weekdays[index]
-          };
-        });
-        if (days.some(day => day.date.getUTCMonth() === selectedMonth.getMonth())) {
-          weeks.push({ days });
-        }
-      }
-      return weeks;
-    }
-
-    function formatShortDate(date) {
-      const month = monthNames[date.getUTCMonth()].slice(0, 3).toUpperCase();
-      return `${month} ${date.getUTCDate()}`;
-    }
-
-    function getWeekRangeLabel(week) {
-      const first = week.days[0].date;
-      const last = week.days[week.days.length - 1].date;
-      const firstMonth = first.getUTCMonth();
-      const lastMonth = last.getUTCMonth();
-      if (firstMonth === lastMonth) {
-        return `${monthNames[firstMonth].slice(0, 3)} ${first.getUTCDate()}–${last.getUTCDate()}`;
-      }
-      return `${monthNames[firstMonth].slice(0, 3)} ${first.getUTCDate()}–${monthNames[lastMonth].slice(0, 3)} ${last.getUTCDate()}`;
-    }
-
-    function getVisibleWeeks() {
-      const weeks = getMonthWeeks();
-      return selectedWeek === null ? weeks : weeks.filter((_, index) => index === selectedWeek);
-    }
-
-    function updateTermLabel() {
-      const year = selectedMonth.getFullYear();
-      const month = selectedMonth.getMonth();
-      if (month >= 7) {
-        termLabel.textContent = `1st semester, A.Y. ${year}–${year + 1}`;
-      } else if (month <= 4) {
-        termLabel.textContent = `2nd semester, A.Y. ${year - 1}–${year}`;
-      } else {
-        termLabel.textContent = `Summer, A.Y. ${year - 1}–${year}`;
-      }
-    }
-
-    function renderMonthYearFilters() {
-      monthSelect.replaceChildren();
-      monthNames.forEach((monthName, index) => {
-        const option = document.createElement('option');
-        option.value = String(index);
-        option.textContent = monthName;
-        monthSelect.appendChild(option);
-      });
-      monthSelect.value = String(selectedMonth.getMonth());
-
-      yearSelect.replaceChildren();
-      for (let offset = -24; offset <= 24; offset += 1) {
-        const year = selectedMonth.getFullYear() + offset;
-        const option = document.createElement('option');
-        option.value = String(year);
-        option.textContent = String(year);
-        yearSelect.appendChild(option);
-      }
-      yearSelect.value = String(selectedMonth.getFullYear());
-    }
-
-    function updateSelectedPeriod(year, month) {
-      selectedMonth = new Date(year, month, 1);
-      selectedWeek = null;
-      renderPeriodControls();
-      loadSubmissionStatuses();
-    }
-
-    monthSelect.addEventListener('change', () => {
-      updateSelectedPeriod(selectedMonth.getFullYear(), Number(monthSelect.value));
-    });
-
-    yearSelect.addEventListener('change', () => {
-      updateSelectedPeriod(Number(yearSelect.value), selectedMonth.getMonth());
-    });
-
-    function renderWeekFilters() {
-      weekFilters.replaceChildren();
-      const allWeeksButton = document.createElement('button');
-      allWeeksButton.type = 'button';
-      allWeeksButton.className = `filter-button${selectedWeek === null ? ' is-active' : ''}`;
-      allWeeksButton.textContent = 'All weeks';
-      allWeeksButton.setAttribute('aria-pressed', String(selectedWeek === null));
-      allWeeksButton.addEventListener('click', () => {
-        selectedWeek = null;
-        renderPeriodControls();
-      });
-      weekFilters.appendChild(allWeeksButton);
-
-      getMonthWeeks().forEach((week, index) => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = `filter-button${selectedWeek === index ? ' is-active' : ''}`;
-        button.textContent = `Week ${index + 1}`;
-        button.setAttribute('aria-pressed', String(selectedWeek === index));
-        button.addEventListener('click', () => {
-          selectedWeek = index;
-          renderPeriodControls();
-        });
-        weekFilters.appendChild(button);
-      });
-    }
-
-    function renderPeriodControls() {
-      periodLabel.textContent = `${monthNames[selectedMonth.getMonth()]} ${selectedMonth.getFullYear()}`;
-      weekLabel.textContent = selectedWeek === null ? 'All weeks' : `Week ${selectedWeek + 1}`;
-      updateTermLabel();
-      renderMonthYearFilters();
-      renderWeekFilters();
-      renderScheduleTable();
-    }
-
-    function renderHeaders() {
-      const weeks = getVisibleWeeks();
-      weekHeader.replaceChildren();
-      dayHeader.replaceChildren();
-
-      const facultyWeekHead = document.createElement('th');
-      facultyWeekHead.className = 'faculty-group-column';
-      facultyWeekHead.colSpan = 2;
-      facultyWeekHead.textContent = 'Faculty member';
-      weekHeader.appendChild(facultyWeekHead);
-
-      const facultyDayHead = document.createElement('th');
-      facultyDayHead.className = 'fixed-faculty-column';
-      facultyDayHead.textContent = 'Faculty';
-      dayHeader.appendChild(facultyDayHead);
-      const departmentDayHead = document.createElement('th');
-      departmentDayHead.className = 'fixed-department-column';
-      departmentDayHead.textContent = 'Department';
-      dayHeader.appendChild(departmentDayHead);
-
-      weeks.forEach((week, index) => {
-        const weekHead = document.createElement('th');
-        weekHead.colSpan = week.days.length;
-        const label = document.createElement('span');
-        label.className = 'week-header-label';
-        label.textContent = `Week ${selectedWeek === null ? index + 1 : selectedWeek + 1}`;
-        const range = document.createElement('span');
-        range.className = 'week-header-range';
-        range.textContent = getWeekRangeLabel(week);
-        weekHead.append(label, range);
-        weekHeader.appendChild(weekHead);
-
-        week.days.forEach(day => {
-          const dayHead = document.createElement('th');
-          const weekday = document.createElement('span');
-          weekday.className = 'day-header-label';
-          weekday.textContent = day.weekday.slice(0, 3);
-          const number = document.createElement('span');
-          number.className = 'day-header-number';
-          number.textContent = String(day.date.getUTCDate());
-          dayHead.append(weekday, number);
-          dayHeader.appendChild(dayHead);
-        });
-      });
-    }
+    const modalBackdrop = document.getElementById('aalDetailModal');
+    const modalTag = document.getElementById('aalModalTag');
+    const modalTitle = document.getElementById('aalModalTitle');
+    const modalBody = document.getElementById('aalModalBody');
+    const modalCloseBtn = document.getElementById('aalModalCloseBtn');
+    const modalDoneBtn = document.getElementById('aalModalDoneBtn');
 
     function setStatus(message, isError) {
-      statusElement.textContent = message;
-      statusElement.classList.toggle('is-error', Boolean(isError));
+      status.textContent = message;
+      status.classList.toggle('error', Boolean(isError));
     }
 
-    function statusFor(user, day) {
-      const submitted = submissionStatuses.get(`${user.id}:${day.activityDate}`);
-      if (submitted) {
-        return submitted.onTime
-          ? { className: 'status-done', icon: '✓', label: 'Submitted on time' }
-          : { className: 'status-late', icon: '!', label: 'Submitted late' };
-      }
+    async function fetchPage(search, pageOffset, limit) {
+      const params = new URLSearchParams({
+        search,
+        offset: String(pageOffset),
+        limit: String(limit)
+      });
+      const response = await fetch(`${endpoint}?${params.toString()}`, {
+        headers: { Accept: 'application/json' }
+      });
 
-      const scheduled = user.schedules.some(schedule =>
-        schedule.specificDate
-          ? schedule.specificDate === day.activityDate
-          : Number(schedule.scheduleYear) === selectedMonth.getFullYear() &&
-            schedule.dayOfWeek === day.weekday
-      );
-      if (!scheduled) return { className: 'status-unassigned', icon: '−', label: 'No assigned async schedule' };
-
-      if (!submissionStatuses.has(`${user.id}:__loaded`)) {
-        return { className: 'status-pending', icon: '…', label: 'Loading submission status' };
+      let payload;
+      try {
+        payload = await response.json();
+      } catch (error) {
+        throw new Error('The server returned an invalid audit log response.');
       }
-      if (day.activityDate < localDateKey(new Date())) {
-        return { className: 'status-late', icon: '!', label: 'Missing submission' };
+      if (!response.ok) {
+        throw new Error(payload.error || 'Unable to load activity audit logs.');
       }
-      return { className: 'status-assigned', icon: '•', label: 'Assigned schedule' };
+      if (!payload || !Array.isArray(payload.logs) ||
+          !Number.isSafeInteger(payload.total) || typeof payload.hasMore !== 'boolean') {
+        throw new Error('The server returned an invalid audit log response.');
+      }
+      return payload;
     }
 
-    function createScheduleCell(user, day) {
+    function addCell(row, value, className) {
       const cell = document.createElement('td');
-      cell.className = 'day-cell';
-      const state = statusFor(user, day);
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.className = `day-status ${state.className}`;
-      button.textContent = state.icon;
-      button.title = `${state.label}: ${user.facultyName}, ${day.activityDate}`;
-      button.setAttribute('aria-label', button.title);
-      button.dataset.userId = String(user.id);
-      button.dataset.date = day.activityDate;
-      cell.appendChild(button);
-      return cell;
+      cell.textContent = value || '';
+      if (className) cell.className = className;
+      row.appendChild(cell);
     }
 
-    function renderScheduleTable() {
-      renderHeaders();
+    function renderLogs(emptyMessage) {
       tableBody.replaceChildren();
-      const weeks = getVisibleWeeks();
-      const totalColumns = 2 + weeks.reduce((count, week) => count + week.days.length, 0);
-      if (!loadedUsers.length) {
+      showingSummary.textContent = `Showing ${logs.length} of ${total} submissions`;
+      loadMoreBtn.hidden = !hasMore;
+      loadMoreBtn.disabled = isLoading;
+      refreshBtn.disabled = isLoading;
+      exportBtn.disabled = isLoading || isExporting;
+
+      if (!logs.length) {
         const row = document.createElement('tr');
         const cell = document.createElement('td');
-        cell.className = 'table-message';
-        cell.colSpan = Math.max(totalColumns, 1);
-        cell.textContent = isLoading ? 'Loading schedule logs...' : 'No faculty schedules found.';
+        cell.colSpan = 4;
+        cell.className = 'aal-empty';
+        cell.textContent = emptyMessage || 'No matching submissions found.';
         row.appendChild(cell);
         tableBody.appendChild(row);
         return;
       }
 
-      loadedUsers.forEach(user => {
+      logs.forEach(item => {
         const row = document.createElement('tr');
-        const facultyCell = document.createElement('th');
-        facultyCell.scope = 'row';
-        facultyCell.className = 'fixed-faculty-column';
-        const name = document.createElement('span');
-        name.className = 'faculty-name';
-        name.textContent = user.facultyName || 'Unknown faculty';
-        facultyCell.appendChild(name);
+        row.dataset.logId = String(item.id);
+        row.tabIndex = 0;
+        row.setAttribute('aria-label', `Submission by ${item.actor}: ${item.courseCode} ${item.activityTitle}`);
+        addCell(row, item.actor, 'aal-actor-name');
 
-        const departmentCell = document.createElement('td');
-        departmentCell.className = 'fixed-department-column';
-        const department = document.createElement('span');
-        department.className = 'department-name';
-        department.textContent = user.departmentName || 'No department';
-        departmentCell.appendChild(department);
-        row.appendChild(facultyCell);
-        row.appendChild(departmentCell);
+        const activityCell = document.createElement('td');
+        const activityWrap = document.createElement('div');
+        activityWrap.className = 'aal-subject-wrap';
+        const pill = document.createElement('span');
+        pill.className = 'aal-pill submission';
+        pill.textContent = 'Submission';
+        const activity = document.createElement('span');
+        activity.textContent = `${item.courseCode} - ${item.activityTitle}`;
+        activityWrap.append(pill, activity);
+        activityCell.appendChild(activityWrap);
+        row.appendChild(activityCell);
 
-        weeks.forEach(week => week.days.forEach(day => row.appendChild(createScheduleCell(user, day))));
+        addCell(row, item.activityDate);
+        addCell(row, item.occurredAt);
         tableBody.appendChild(row);
       });
     }
 
-    async function readJsonResponse(response) {
-      try {
-        return await response.json();
-      } catch (error) {
-        throw new Error('The server returned an invalid response.');
-      }
-    }
-
-    function updateButtons() {
-      loadMoreButton.disabled = isLoading || !hasMore;
-      loadMoreButton.hidden = !hasMore && !isLoading;
-      departmentFilters.querySelectorAll('button').forEach(button => {
-        button.disabled = isLoading;
-      });
-    }
-
-    async function loadDepartments() {
-      const response = await fetch('/apiAuth/getDepartments', {
-        headers: { Accept: 'application/json' }
-      });
-      const result = await readJsonResponse(response);
-      if (!response.ok) throw new Error(result.error || 'Unable to load departments.');
-      if (!result || !Array.isArray(result.departments)) {
-        throw new Error('The departments response is invalid.');
-      }
-
-      departmentFilters.replaceChildren();
-      const departments = [{ id: null, department_name: 'All departments' }, ...result.departments];
-      departments.forEach(department => {
-        const button = document.createElement('button');
-        button.type = 'button';
-        button.className = `filter-button${selectedDepartment === (department.id === null ? null : String(department.id)) ? ' is-active' : ''}`;
-        button.textContent = department.department_name;
-        button.setAttribute('aria-pressed', String(
-          selectedDepartment === (department.id === null ? null : String(department.id))
-        ));
-        button.dataset.departmentId = department.id === null ? '' : String(department.id);
-        button.addEventListener('click', () => {
-          selectedDepartment = button.dataset.departmentId || null;
-          departmentFilters.querySelectorAll('.filter-button').forEach(filter => {
-            const active = filter.dataset.departmentId === (selectedDepartment || '');
-            filter.classList.toggle('is-active', active);
-            filter.setAttribute('aria-pressed', String(active));
-          });
-          getUsersList('refresh');
-        });
-        departmentFilters.appendChild(button);
-      });
-      departmentsLoaded = true;
-    }
-
-    async function loadSubmissionStatuses() {
-      const requestId = ++statusRequestId;
-      submissionStatuses = new Map();
-      loadedUsers.forEach(user => submissionStatuses.set(`${user.id}:__loaded`, false));
-      renderScheduleTable();
-      if (!loadedUsers.length) return;
-
-      const weeks = getMonthWeeks();
-      const startDate = weeks[0].days[0].activityDate;
-      const endDate = weeks[weeks.length - 1].days[weeks[weeks.length - 1].days.length - 1].activityDate;
-      const userIds = loadedUsers.map(user => user.id);
-      setStatus(`Loading submission status for ${monthNames[selectedMonth.getMonth()]}...`);
-
-      try {
-        const statuses = [];
-        for (let index = 0; index < userIds.length; index += 100) {
-          const response = await fetch('/apiAuth/getAsyncScheduleSubmissionStatus', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Accept: 'application/json'
-            },
-            body: JSON.stringify({
-              userIds: userIds.slice(index, index + 100),
-              startDate,
-              endDate
-            })
-          });
-          const result = await readJsonResponse(response);
-          if (!response.ok) throw new Error(result.error || 'Unable to load activity submission statuses.');
-          if (!result || !Array.isArray(result.statuses)) {
-            throw new Error('The activity submission status response is invalid.');
-          }
-          statuses.push(...result.statuses);
-        }
-        if (requestId !== statusRequestId) return;
-        loadedUsers.forEach(user => submissionStatuses.set(`${user.id}:__loaded`, true));
-        statuses.forEach(item => {
-          submissionStatuses.set(`${item.userId}:${item.activityDate}`, { onTime: item.onTime });
-        });
-        renderScheduleTable();
-        setStatus(`Showing ${loadedUsers.length} faculty${hasMore ? ' loaded' : ''}.`);
-      } catch (error) {
-        if (requestId !== statusRequestId) return;
-        console.error('Unable to load schedule log submission status:', error);
-        setStatus(error.message || 'Unable to load activity submission statuses.', true);
-      }
-    }
-
-    async function getUsersList(mode) {
-      const isRefresh = mode === 'refresh';
+    async function loadLogs(reset) {
       if (isLoading) {
-        if (isRefresh) reloadAfterCurrent = true;
+        if (reset) reloadRequested = true;
         return;
       }
-      if (!isRefresh && !hasMore) return;
 
-      const offset = isRefresh ? 0 : loadedUsers.length;
       isLoading = true;
-      if (isRefresh) {
-        loadedUsers = [];
-        submissionStatuses = new Map();
-        hasMore = true;
-        renderScheduleTable();
+      if (reset) {
+        logs = [];
+        total = 0;
+        offset = 0;
+        hasMore = false;
       }
-      updateButtons();
-      setStatus('Loading schedule logs...');
+      renderLogs(isLoading && reset ? 'Loading audit logs...' : undefined);
+      setStatus('Loading audit logs...');
 
       try {
-        if (!departmentsLoaded) await loadDepartments();
-        const response = await fetch('/apiAuth/getAsyncSchedules', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json'
-          },
-          body: JSON.stringify({ offset, department: selectedDepartment })
-        });
-        const result = await readJsonResponse(response);
-        if (!response.ok) throw new Error(result.error || 'Unable to load schedule logs.');
-        if (!result || !Array.isArray(result.users) || typeof result.hasMore !== 'boolean') {
-          throw new Error('The schedule log response is invalid.');
-        }
-        loadedUsers = isRefresh ? result.users : loadedUsers.concat(result.users);
-        hasMore = result.hasMore;
-        renderScheduleTable();
-        updateButtons();
-        await loadSubmissionStatuses();
+        const page = await fetchPage(searchInput.value.trim(), offset, pageSize);
+        logs = reset ? page.logs : logs.concat(page.logs);
+        total = page.total;
+        offset += page.logs.length;
+        hasMore = page.hasMore;
+        setStatus('');
       } catch (error) {
-        console.error('Unable to load admin schedule logs:', error);
-        if (isRefresh) {
-          loadedUsers = [];
-          hasMore = false;
-          renderScheduleTable();
-        }
-        setStatus(error.message || 'Unable to load schedule logs.', true);
+        console.error('Unable to load activity audit logs:', error);
+        setStatus(error.message, true);
+        if (!logs.length) renderLogs('Unable to load audit logs.');
       } finally {
         isLoading = false;
-        updateButtons();
-        if (reloadAfterCurrent) {
-          reloadAfterCurrent = false;
-          getUsersList('refresh');
+        renderLogs();
+        if (reloadRequested) {
+          reloadRequested = false;
+          loadLogs(true);
         }
       }
     }
 
-    function createDetailElement(tagName, className, text) {
-      const element = document.createElement(tagName);
-      if (className) element.className = className;
-      if (text) element.textContent = text;
-      return element;
+    function addModalRow(label, value) {
+      const row = document.createElement('div');
+      row.className = 'aal-modal-row';
+      const labelElement = document.createElement('strong');
+      labelElement.textContent = `${label}: `;
+      const valueElement = document.createElement('span');
+      valueElement.textContent = value || 'Not provided';
+      row.append(labelElement, valueElement);
+      modalBody.appendChild(row);
     }
 
-    function renderActivityDetails(user, activityDate, submissions) {
-      detailsContent.replaceChildren();
-      const weekdayIndex = (new Date(`${activityDate}T00:00:00Z`).getUTCDay() + 6) % 7;
-      const weekday = weekdays[weekdayIndex];
-      const scheduleSection = createDetailElement('section', 'detail-section');
-      scheduleSection.appendChild(createDetailElement('h3', '', `Assigned schedule · ${weekday}`));
-      const schedules = user.schedules.filter(schedule =>
-        schedule.specificDate
-          ? schedule.specificDate === activityDate
-          : Number(schedule.scheduleYear) === Number(activityDate.slice(0, 4)) &&
-            schedule.dayOfWeek === weekday
-      );
-      if (!schedules.length) {
-        scheduleSection.appendChild(createDetailElement('p', 'detail-empty', 'No schedule is assigned for this date.'));
-      } else {
-        schedules.forEach(schedule => {
-          const entry = createDetailElement('div', 'detail-entry');
-          entry.appendChild(createDetailElement(
-            'strong',
-            '',
-            `${schedule.specificDate ? 'One-time' : 'Recurring'} · ${schedule.startTime}–${schedule.endTime}`
-          ));
-          entry.appendChild(createDetailElement('p', '', schedule.scheduleText));
-          scheduleSection.appendChild(entry);
-        });
-      }
-      detailsContent.appendChild(scheduleSection);
+    function openDetailModal(logId, sourceRow) {
+      const item = logs.find(entry => String(entry.id) === logId);
+      if (!item) return;
 
-      const submissionSection = createDetailElement('section', 'detail-section');
-      submissionSection.appendChild(createDetailElement('h3', '', `Submitted async activities · ${activityDate}`));
-      if (!submissions.length) {
-        submissionSection.appendChild(createDetailElement('p', 'detail-empty', 'No async activities have been submitted for this date.'));
-      } else {
-        submissions.forEach(submission => {
-          const card = createDetailElement('article', 'submission-card');
-          const heading = createDetailElement('div', 'submission-heading');
-          heading.appendChild(createDetailElement('h4', '', `${submission.courseCode} — ${submission.activityTitle}`));
-          heading.appendChild(createDetailElement(
-            'span',
-            `submission-timing ${submission.onTime ? 'on-time' : 'late'}`,
-            submission.onTime ? 'Submitted / Done' : 'Late'
-          ));
-          card.appendChild(heading);
-          card.appendChild(createDetailElement(
-            'p',
-            'submission-meta',
-            `Activity date: ${submission.activityDate} · Submitted: ${submission.submittedAt}`
-          ));
-          card.appendChild(createDetailElement(
-            'p',
-            'submission-meta',
-            `Scheduled: ${submission.scheduleStart}–${submission.scheduleEnd} · ${submission.scheduleText}`
-          ));
-          if (submission.description) {
-            card.appendChild(createDetailElement('p', 'submission-meta', submission.description));
+      lastFocusedRow = sourceRow;
+      modalTag.textContent = `AUDIT RECORD #${item.id}`;
+      modalTitle.textContent = item.actor;
+      modalBody.replaceChildren();
+      addModalRow('Submission ID', String(item.submissionId));
+      addModalRow('Course', item.courseCode);
+      addModalRow('Async activity', item.activityTitle);
+      addModalRow('Activity date', item.activityDate);
+      addModalRow('Submitted at', item.occurredAt);
+      addModalRow('Proof type', item.proofType === 'file' ? 'File attachment' : 'Link');
+
+      modalBackdrop.classList.add('open');
+      modalBackdrop.setAttribute('aria-hidden', 'false');
+      modalCloseBtn.focus();
+    }
+
+    function closeDetailModal() {
+      modalBackdrop.classList.remove('open');
+      modalBackdrop.setAttribute('aria-hidden', 'true');
+      if (lastFocusedRow) lastFocusedRow.focus();
+    }
+
+    function csvCell(value) {
+      let text = String(value == null ? '' : value);
+      if (/^[=+\-@]/.test(text)) text = `'${text}`;
+      return `"${text.replace(/"/g, '""')}"`;
+    }
+
+    async function exportCsv() {
+      if (isExporting) return;
+      isExporting = true;
+      exportBtn.disabled = true;
+      const search = searchInput.value.trim();
+      const exportedLogs = [];
+      let exportOffset = 0;
+      let exportHasMore = true;
+      setStatus('Preparing CSV export...');
+
+      try {
+        while (exportHasMore) {
+          const page = await fetchPage(search, exportOffset, 100);
+          exportedLogs.push(...page.logs);
+          exportOffset += page.logs.length;
+          exportHasMore = page.hasMore;
+          if (!page.logs.length && exportHasMore) {
+            throw new Error('The audit log export could not continue.');
           }
-          submissionSection.appendChild(card);
-        });
-      }
-      detailsContent.appendChild(submissionSection);
-    }
-
-    async function openActivityDetails(user, activityDate) {
-      detailsTitle.textContent = `${user.facultyName} — ${activityDate}`;
-      detailsContent.replaceChildren(createDetailElement('p', 'detail-empty', 'Loading activity details...'));
-      if (!detailsDialog.open) detailsDialog.showModal();
-      try {
-        const response = await fetch(
-          `/apiAuth/getAsyncScheduleSubmissions/${encodeURIComponent(user.id)}/${encodeURIComponent(activityDate)}`,
-          { headers: { Accept: 'application/json' } }
-        );
-        const result = await readJsonResponse(response);
-        if (!response.ok) throw new Error(result.error || 'Unable to load activity details.');
-        if (!result || !Array.isArray(result.submissions)) {
-          throw new Error('The activity details response is invalid.');
         }
-        renderActivityDetails(user, activityDate, result.submissions);
+
+        const rows = [
+          ['Log ID', 'Submission ID', 'Faculty', 'Course', 'Activity', 'Activity Date', 'Submitted At', 'Proof Type'],
+          ...exportedLogs.map(item => [
+            item.id,
+            item.submissionId,
+            item.actor,
+            item.courseCode,
+            item.activityTitle,
+            item.activityDate,
+            item.occurredAt,
+            item.proofType
+          ])
+        ];
+        const csvContent = '\uFEFF' + rows
+          .map(columns => columns.map(csvCell).join(','))
+          .join('\r\n');
+        const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'activity-audit-logs.csv';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 0);
+        setStatus(`Exported ${exportedLogs.length} submissions.`);
       } catch (error) {
-        console.error('Unable to load activity details:', error);
-        detailsContent.replaceChildren(createDetailElement(
-          'p',
-          'detail-empty detail-error',
-          error.message || 'Unable to load activity details.'
-        ));
-      }
-    }
-
-    async function loadFacultyForAssignment() {
-      if (facultyLoaded) return;
-      const response = await fetch('/apiAuth/getAsyncScheduleFaculty', {
-        headers: { Accept: 'application/json' }
-      });
-      const result = await readJsonResponse(response);
-      if (!response.ok) throw new Error(result.error || 'Unable to load faculty members.');
-      if (!result || !Array.isArray(result.faculty)) {
-        throw new Error('The faculty list response is invalid.');
-      }
-      result.faculty.forEach(faculty => {
-        const option = document.createElement('option');
-        option.value = String(faculty.id);
-        option.textContent = faculty.departmentName
-          ? `${faculty.facultyName} · ${faculty.departmentName}`
-          : faculty.facultyName;
-        facultySelect.appendChild(option);
-      });
-      facultyLoaded = true;
-    }
-
-    async function openAssignDialog() {
-      assignStatus.textContent = '';
-      assignStatus.classList.remove('is-error');
-      assignYearInput.value = String(selectedMonth.getFullYear());
-      assignSpecificDateInput.value = `${selectedMonth.getFullYear()}-${String(selectedMonth.getMonth() + 1).padStart(2, '0')}-01`;
-      updateAssignmentType();
-      assignDialog.showModal();
-      try {
-        await loadFacultyForAssignment();
-      } catch (error) {
-        console.error('Unable to prepare async schedule assignment:', error);
-        assignStatus.textContent = error.message || 'Unable to load faculty members.';
-        assignStatus.classList.add('is-error');
-      }
-    }
-
-    function updateAssignmentType() {
-      const selectedType = assignTypeInputs.find(input => input.checked);
-      const isSpecificDate = selectedType && selectedType.value === 'specificDate';
-      recurringScheduleFields.hidden = Boolean(isSpecificDate);
-      specificDateField.hidden = !isSpecificDate;
-      assignYearInput.required = !isSpecificDate;
-      assignDaySelect.required = !isSpecificDate;
-      assignSpecificDateInput.required = Boolean(isSpecificDate);
-    }
-
-    async function submitAssignment(event) {
-      event.preventDefault();
-      if (!assignForm.reportValidity()) return;
-      const selectedType = assignTypeInputs.find(input => input.checked);
-      const isSpecificDate = selectedType && selectedType.value === 'specificDate';
-      assignSubmit.disabled = true;
-      assignStatus.textContent = 'Assigning schedule...';
-      assignStatus.classList.remove('is-error');
-      try {
-        const response = await fetch('/apiAuth/assignAsyncSchedule', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json'
-          },
-          body: JSON.stringify({
-            userId: facultySelect.value,
-            scheduleType: isSpecificDate ? 'specificDate' : 'recurring',
-            scheduleYear: assignYearInput.value,
-            dayOfWeek: assignDaySelect.value,
-            specificDate: isSpecificDate ? assignSpecificDateInput.value : null,
-            startTime: document.getElementById('assignStartInput').value,
-            endTime: document.getElementById('assignEndInput').value,
-            scheduleText: document.getElementById('assignDescriptionInput').value
-          })
-        });
-        const result = await readJsonResponse(response);
-        if (!response.ok) throw new Error(result.error || 'Unable to assign the schedule.');
-        assignDialog.close();
-        assignForm.reset();
-        updateAssignmentType();
-        await getUsersList('refresh');
-      } catch (error) {
-        console.error('Unable to assign async schedule:', error);
-        assignStatus.textContent = error.message || 'Unable to assign the schedule.';
-        assignStatus.classList.add('is-error');
+        console.error('Unable to export activity audit logs:', error);
+        setStatus(error.message, true);
       } finally {
-        assignSubmit.disabled = false;
+        isExporting = false;
+        exportBtn.disabled = isLoading;
       }
     }
+
+    searchInput.addEventListener('input', () => {
+      window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(() => loadLogs(true), 250);
+    });
+
+    refreshBtn.addEventListener('click', () => loadLogs(true));
+    loadMoreBtn.addEventListener('click', () => loadLogs(false));
+    exportBtn.addEventListener('click', exportCsv);
 
     tableBody.addEventListener('click', event => {
-      const button = event.target.closest('button.day-status');
-      if (!button) return;
-      const user = loadedUsers.find(item => String(item.id) === button.dataset.userId);
-      if (user) openActivityDetails(user, button.dataset.date);
+      const row = event.target.closest('tr[data-log-id]');
+      if (row) openDetailModal(row.dataset.logId, row);
     });
-
     tableBody.addEventListener('keydown', event => {
-      if (event.key !== 'Enter' && event.key !== ' ') return;
-      const button = event.target.closest('button.day-status');
-      if (!button) return;
-      event.preventDefault();
-      const user = loadedUsers.find(item => String(item.id) === button.dataset.userId);
-      if (user) openActivityDetails(user, button.dataset.date);
+      const row = event.target.closest('tr[data-log-id]');
+      if (row && (event.key === 'Enter' || event.key === ' ')) {
+        event.preventDefault();
+        openDetailModal(row.dataset.logId, row);
+      }
     });
 
-    detailsClose.addEventListener('click', () => detailsDialog.close());
-    loadMoreButton.addEventListener('click', () => getUsersList('load'));
-
-    if (assignButton) {
-      assignButton.addEventListener('click', openAssignDialog);
-      assignScheduleClose.addEventListener('click', () => assignDialog.close());
-      assignScheduleCancel.addEventListener('click', () => assignDialog.close());
-      assignTypeInputs.forEach(input => input.addEventListener('change', updateAssignmentType));
-      assignForm.addEventListener('submit', submitAssignment);
-    }
-
-    renderPeriodControls();
-    updateButtons();
-    loadDepartments().then(() => getUsersList('refresh')).catch(error => {
-      console.error('Unable to initialize schedule log filters:', error);
-      setStatus(error.message || 'Unable to load schedule log filters.', true);
+    modalCloseBtn.addEventListener('click', closeDetailModal);
+    modalDoneBtn.addEventListener('click', closeDetailModal);
+    modalBackdrop.addEventListener('click', event => {
+      if (event.target === modalBackdrop) closeDetailModal();
     });
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && modalBackdrop.classList.contains('open')) {
+        closeDetailModal();
+      }
+    });
+    loadLogs(true);
   })();
 </script>
