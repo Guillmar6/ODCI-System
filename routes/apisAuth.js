@@ -656,36 +656,6 @@ userTicketsRouter.post('/submitAsyncActivity', handleAsyncActivityUpload, async 
             );
         }
 
-        const actorResult = await client.query(
-            'SELECT faculty_name FROM users WHERE id = $1',
-            [userId]
-        );
-        if (!actorResult.rows.length) {
-            throw new Error('Submitted async activity has no matching user account.');
-        }
-
-        await client.query(`
-            INSERT INTO activity_audit_logs(
-                event_type,
-                actor_user_id,
-                actor_name,
-                submission_id,
-                course_code,
-                activity_title,
-                activity_date,
-                proof_type
-            )
-            VALUES ('ASYNC_ACTIVITY_SUBMITTED', $1, $2, $3, $4, $5, $6::date, $7)
-        `, [
-            userId,
-            actorResult.rows[0].faculty_name,
-            result.rows[0].id,
-            courseCode,
-            activityTitle,
-            activityDate,
-            proofType
-        ]);
-
         await client.query('COMMIT');
         transactionStarted = false;
 
@@ -708,65 +678,6 @@ userTicketsRouter.post('/submitAsyncActivity', handleAsyncActivityUpload, async 
         if (client) {
             client.release();
         }
-    }
-});
-
-router.get('/getActivityAuditLogs', async function(req, res) {
-    const limit = req.query.limit === undefined ? 25 : Number(req.query.limit);
-    const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);
-    const search = req.query.search === undefined ? '' : req.query.search;
-
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
-        return res.status(400).json({ error: 'The audit log page size is invalid.' });
-    }
-    if (!Number.isSafeInteger(offset) || offset < 0) {
-        return res.status(400).json({ error: 'The audit log page offset is invalid.' });
-    }
-    if (typeof search !== 'string' || search.length > 120) {
-        return res.status(400).json({ error: 'The audit log search is invalid.' });
-    }
-
-    const searchTerm = search.trim();
-    try {
-        const [countResult, result] = await Promise.all([
-            pool.query(`
-                SELECT COUNT(*) AS total
-                FROM activity_audit_logs
-                WHERE $1 = ''
-                   OR POSITION(LOWER($1) IN LOWER(actor_name)) > 0
-                   OR POSITION(LOWER($1) IN LOWER(course_code)) > 0
-                   OR POSITION(LOWER($1) IN LOWER(activity_title)) > 0
-            `, [searchTerm]),
-            pool.query(`
-                SELECT id,
-                       event_type AS "eventType",
-                       actor_user_id AS "actorUserId",
-                       actor_name AS actor,
-                       submission_id AS "submissionId",
-                       course_code AS "courseCode",
-                       activity_title AS "activityTitle",
-                       TO_CHAR(activity_date, 'YYYY-MM-DD') AS "activityDate",
-                       proof_type AS "proofType",
-                       TO_CHAR(occurred_at, 'YYYY-MM-DD HH24:MI:SS') AS "occurredAt"
-                FROM activity_audit_logs
-                WHERE $1 = ''
-                   OR POSITION(LOWER($1) IN LOWER(actor_name)) > 0
-                   OR POSITION(LOWER($1) IN LOWER(course_code)) > 0
-                   OR POSITION(LOWER($1) IN LOWER(activity_title)) > 0
-                ORDER BY occurred_at DESC, id DESC
-                LIMIT $2 OFFSET $3
-            `, [searchTerm, limit, offset])
-        ]);
-        const total = Number(countResult.rows[0].total);
-
-        res.status(200).json({
-            logs: result.rows,
-            total,
-            hasMore: offset + result.rows.length < total
-        });
-    } catch (err) {
-        console.error('Unable to fetch activity audit logs:', err);
-        res.status(500).json({ error: 'Unable to load activity audit logs.' });
     }
 });
 
