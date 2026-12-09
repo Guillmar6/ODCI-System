@@ -5,6 +5,7 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const path = require('path');
 const multer = require('multer');
+const ExcelJS = require('exceljs');
 
 const pool = require('../config/db');
 const emailMessage = require('../config/email');
@@ -58,6 +59,27 @@ const ticketUpload = multer({
 });
 
 const asyncScheduleUpload = multer({
+    storage: multer.memoryStorage(),
+    limits: {
+        fileSize: 10 * 1024 * 1024,
+        files: 1,
+        fields: 0
+    },
+    fileFilter: function(req, file, callback) {
+        const isXlsx = path.extname(file.originalname).toLowerCase() === '.xlsx';
+        const validMimeTypes = [
+            'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            'application/octet-stream',
+            'application/vnd.ms-excel'
+        ];
+        if (!isXlsx || !validMimeTypes.includes(file.mimetype)) {
+            return callback(new Error('Upload an Excel workbook in .xlsx format.'));
+        }
+        callback(null, true);
+    }
+});
+
+const bulkAccountUpload = multer({
     storage: multer.memoryStorage(),
     limits: {
         fileSize: 10 * 1024 * 1024,
@@ -147,6 +169,25 @@ function handleAsyncScheduleUpload(req, res, next) {
             return res.status(400).json({ error: err.message });
         }
         console.error('Async schedule upload failed:', err);
+        return res.status(500).json({ error: 'Unable to receive the Excel workbook.' });
+    });
+}
+
+function handleBulkAccountUpload(req, res, next) {
+    bulkAccountUpload.single('workbook')(req, res, function(err) {
+        if (!err) return next();
+        if (err instanceof multer.MulterError) {
+            const tooLarge = err.code === 'LIMIT_FILE_SIZE';
+            return res.status(tooLarge ? 413 : 400).json({
+                error: tooLarge
+                    ? 'Excel workbooks must be 10 MB or smaller.'
+                    : 'Upload only one Excel workbook.'
+            });
+        }
+        if (err.message === 'Upload an Excel workbook in .xlsx format.') {
+            return res.status(400).json({ error: err.message });
+        }
+        console.error('Bulk account workbook upload failed:', err);
         return res.status(500).json({ error: 'Unable to receive the Excel workbook.' });
     });
 }
@@ -1398,6 +1439,228 @@ router.post('/addNewAccount', async function(req, res, next) {
     } catch (err) {
         console.error(err);
     }
+});
+
+router.post('/bulkAddAccounts', authorizedRole('superAdmin'), handleBulkAccountUpload, async function(req, res) {
+    if (!req.file) {
+        return res.status(400).json({ error: 'Choose an Excel workbook to upload.' });
+    }
+
+    let workbook;
+    try {
+        workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(req.file.buffer);
+    } catch (err) {
+        return res.status(400).json({ error: 'The uploaded file is not a readable .xlsx workbook.' });
+    }
+
+    const worksheet = workbook.worksheets[0];
+    if (!worksheet) {
+        return res.status(400).json({ error: 'The workbook must contain a worksheet.' });
+    }
+
+    const normalizeHeader = value => String(value || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const requiredHeaders = ['faculty name', 'email address', 'department', 'role'];
+    const readCell = (row, column, trim = true) => {
+        if (!column) return '';
+        const cell = row.getCell(column);
+        const valueCell = cell.master || cell;
+        const value = valueCell.text || (
+            typeof valueCell.value === 'string' || typeof valueCell.value === 'number'
+                ? valueCell.value
+                : ''
+        );
+        const text = String(value);
+        return trim ? text.trim() : text;
+    };
+    let headerRowNumber = 0;
+    let headerColumns = new Map();
+    let duplicateHeaders = new Set();
+    let bestHeaderMatchCount = -1;
+
+    for (let rowNumber = 1; rowNumber <= worksheet.rowCount; rowNumber += 1) {
+        const row = worksheet.getRow(rowNumber);
+        const columns = new Map();
+        const duplicates = new Set();
+        for (let column = 1; column <= worksheet.columnCount; column += 1) {
+            const cell = row.getCell(column);
+            if (cell.master && cell.master.address !== cell.address) continue;
+            const header = normalizeHeader(readCell(row, column));
+            if (!header) continue;
+            if (columns.has(header)) duplicates.add(header);
+            columns.set(header, column);
+        }
+
+        const matchCount = requiredHeaders.filter(header => columns.has(header)).length;
+        if (matchCount > bestHeaderMatchCount) {
+            bestHeaderMatchCount = matchCount;
+            headerColumns = columns;
+            duplicateHeaders = duplicates;
+        }
+        if (matchCount === requiredHeaders.length) {
+            headerRowNumber = rowNumber;
+            headerColumns = columns;
+            duplicateHeaders = duplicates;
+            break;
+        }
+    }
+
+    const missingHeaders = requiredHeaders.filter(header => !headerColumns.has(header));
+    if (!headerRowNumber) {
+        return res.status(400).json({
+            error: `Missing required column${missingHeaders.length === 1 ? '' : 's'}: ${missingHeaders.join(', ')}.`
+        });
+    }
+    const ambiguousHeaders = requiredHeaders.concat('password').filter(header => duplicateHeaders.has(header));
+    if (ambiguousHeaders.length) {
+        return res.status(400).json({
+            error: `The header row contains duplicate column${ambiguousHeaders.length === 1 ? '' : 's'}: ${ambiguousHeaders.join(', ')}.`
+        });
+    }
+
+    let departments;
+    try {
+        const result = await pool.query('SELECT id, department_name FROM departments');
+        departments = new Map(result.rows.map(department => [
+            String(department.department_name).trim().toLowerCase(),
+            department.id
+        ]));
+    } catch (err) {
+        console.error('Unable to load departments for bulk account import:', err);
+        return res.status(500).json({ error: 'Unable to validate the workbook departments.' });
+    }
+
+    const roleValues = new Map([
+        ['facultymember', 'facultyMember'],
+        ['chairperson', 'chairPerson']
+    ]);
+    const accounts = [];
+    const errors = [];
+    let invalidRowCount = 0;
+    const workbookEmails = new Set();
+
+    for (let rowNumber = headerRowNumber + 1; rowNumber <= worksheet.rowCount; rowNumber += 1) {
+        const row = worksheet.getRow(rowNumber);
+        let hasValues = false;
+        for (let column = 1; column <= worksheet.columnCount; column += 1) {
+            if (readCell(row, column)) {
+                hasValues = true;
+                break;
+            }
+        }
+        if (!hasValues) continue;
+
+        const facultyName = readCell(row, headerColumns.get('faculty name'));
+        const email = readCell(row, headerColumns.get('email address')).toLowerCase();
+        const departmentName = readCell(row, headerColumns.get('department'));
+        const roleText = readCell(row, headerColumns.get('role')).toLowerCase().replace(/[\s_-]+/g, '');
+        const password = readCell(row, headerColumns.get('password'), false);
+        const issues = [];
+
+        if (!facultyName || facultyName.length > 255) issues.push('faculty name is required and must be 255 characters or fewer');
+        if (email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) issues.push('a valid email address is required');
+        if (!departmentName || !departments.has(departmentName.toLowerCase())) issues.push(`department "${departmentName}" does not match a configured department`);
+        if (!roleValues.has(roleText)) issues.push('role must be Faculty Member or Chair Person');
+        if (password && (Array.from(password).length < 8 || Buffer.byteLength(password, 'utf8') > 72)) {
+            issues.push('passwords must be at least 8 characters and no more than 72 bytes');
+        }
+        if (email && workbookEmails.has(email)) issues.push('email address is repeated in the workbook');
+        if (email) workbookEmails.add(email);
+
+        if (issues.length) {
+            invalidRowCount += 1;
+            if (errors.length < 20) errors.push(`Row ${rowNumber}: ${issues.join('; ')}.`);
+            continue;
+        }
+
+        accounts.push({
+            facultyName,
+            email,
+            departmentId: departments.get(departmentName.toLowerCase()),
+            role: roleValues.get(roleText),
+            password: password || crypto.randomBytes(18).toString('hex'),
+            generatedPassword: !password
+        });
+    }
+
+    if (!accounts.length && !errors.length) {
+        return res.status(400).json({ error: 'The workbook contains no account rows to import.' });
+    }
+    if (errors.length) {
+        const moreErrors = invalidRowCount > errors.length ? ' Additional invalid rows may exist.' : '';
+        return res.status(400).json({
+            error: `Correct the workbook rows before importing: ${errors.join(' ')}${moreErrors}`
+        });
+    }
+
+    let client;
+    let transactionStarted = false;
+    const insertedAccounts = [];
+    let skipped = 0;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        transactionStarted = true;
+
+        const existing = await client.query(
+            'SELECT LOWER(email) AS normalized_email FROM users WHERE LOWER(email) = ANY($1::text[])',
+            [accounts.map(account => account.email)]
+        );
+        const existingEmails = new Set(existing.rows.map(row => row.normalized_email));
+
+        for (const account of accounts) {
+            if (existingEmails.has(account.email)) {
+                skipped += 1;
+                continue;
+            }
+            const passwordHash = await bcrypt.hash(account.password, 10);
+            const result = await client.query(`
+                INSERT INTO users(faculty_name, email, password, department, role)
+                VALUES ($1, $2, $3, $4, $5)
+                ON CONFLICT (email) DO NOTHING
+                RETURNING id
+            `, [account.facultyName, account.email, passwordHash, account.departmentId, account.role]);
+            if (result.rowCount) insertedAccounts.push(account);
+            else skipped += 1;
+        }
+
+        await client.query('COMMIT');
+        transactionStarted = false;
+    } catch (err) {
+        if (client && transactionStarted) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Unable to roll back bulk account import:', rollbackError);
+            }
+        }
+        console.error('Unable to import faculty accounts:', err);
+        return res.status(500).json({ error: 'Unable to import faculty accounts.' });
+    } finally {
+        if (client) client.release();
+    }
+
+    const passwordEmailFailures = [];
+    for (const account of insertedAccounts) {
+        if (!account.generatedPassword) continue;
+        try {
+            await emailMessage.sendMail({
+                from: `"ODCI Admin" <${process.env.SUPER_ADMIN_EMAIL}>`,
+                to: account.email,
+                subject: 'Your ODCI faculty account',
+                text: `Hello ${account.facultyName},\n\nYour ODCI faculty account has been created. Use the following password to sign in:\n\n${account.password}\n\nIf you need help, contact your department administrator.`
+            });
+        } catch (err) {
+            console.error(`Unable to email the initial password to ${account.email}:`, err);
+            passwordEmailFailures.push(account.email);
+        }
+    }
+
+    return res.status(200).json({
+        imported: insertedAccounts.length,
+        skipped,
+        passwordEmailFailures
+    });
 });
 
 // Get users list

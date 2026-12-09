@@ -9,9 +9,24 @@
         <img src="/images/refresh.png" alt="">
         <span>Refresh</span>
       </button>
+      <button type="button" class="account-bulk-add-btn" id="bulkAddAccountsBtn">Bulk add</button>
       <a class="account-add-btn" id="addNewAccountBtn" href="#addAccount">+ Add account</a>
     </div>
   </div>
+
+  <dialog class="bulk-account-dialog" id="bulkAccountDialog" aria-labelledby="bulkAccountTitle">
+    <form id="bulkAccountForm">
+      <h2 id="bulkAccountTitle">Bulk add faculty accounts</h2>
+      <p>Upload an .xlsx workbook with one header row containing Faculty name, Email address, Department, and Role. Merged cells are supported, including merged titles above the header and repeated values across account rows. An optional Password column is supported; if it is blank or missing, a unique password will be emailed to that faculty member.</p>
+      <label for="bulkAccountWorkbook">Excel workbook</label>
+      <input id="bulkAccountWorkbook" name="workbook" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" required>
+      <p class="bulk-account-feedback" id="bulkAccountFeedback" role="status" aria-live="polite"></p>
+      <div class="bulk-account-actions">
+        <button type="button" id="bulkAccountCancelBtn">Cancel</button>
+        <button type="submit" id="bulkAccountSubmitBtn">Validate and import</button>
+      </div>
+    </form>
+  </dialog>
 
   <section class="account-card" aria-label="Accounts">
     <div class="account-toolbar">
@@ -95,6 +110,7 @@
   }
 
   .account-refresh-btn,
+  .account-bulk-add-btn,
   .account-add-btn {
     display: inline-flex;
     min-height: 42px;
@@ -117,6 +133,10 @@
     background: #f1f5f9;
   }
 
+  .account-bulk-add-btn:hover {
+    background: #f1f5f9;
+  }
+
   .account-refresh-btn img {
     width: 16px;
     height: 16px;
@@ -131,6 +151,88 @@
 
   .account-add-btn:hover {
     background: #112d22;
+  }
+
+  .bulk-account-dialog {
+    width: min(92vw, 560px);
+    padding: 0;
+    border: 0;
+    border-radius: 12px;
+    color: #17231d;
+    box-shadow: 0 20px 60px rgb(15 23 42 / 25%);
+  }
+
+  .bulk-account-dialog::backdrop {
+    background: rgb(15 23 42 / 55%);
+  }
+
+  .bulk-account-dialog form {
+    padding: 24px;
+  }
+
+  .bulk-account-dialog h2 {
+    margin: 0;
+    font-size: 1.25rem;
+  }
+
+  .bulk-account-dialog p {
+    color: #64748b;
+    line-height: 1.55;
+  }
+
+  .bulk-account-dialog label {
+    display: block;
+    margin: 18px 0 8px;
+    color: #334155;
+    font-size: 0.9rem;
+    font-weight: 650;
+  }
+
+  .bulk-account-dialog input[type="file"] {
+    width: 100%;
+    padding: 10px;
+    border: 1px solid #cbd5e1;
+    border-radius: 8px;
+    font: inherit;
+  }
+
+  .bulk-account-dialog .bulk-account-feedback {
+    min-height: 20px;
+    margin: 12px 0;
+    font-size: 0.86rem;
+  }
+
+  .bulk-account-feedback.is-error {
+    color: #b42318;
+  }
+
+  .bulk-account-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+
+  .bulk-account-actions button {
+    min-height: 40px;
+    padding: 0 14px;
+    border: 1px solid var(--account-border);
+    border-radius: 8px;
+    background: #fff;
+    color: #334155;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .bulk-account-actions button[type="submit"] {
+    border-color: #183f30;
+    background: #183f30;
+    color: #fff;
+  }
+
+  .bulk-account-actions button:disabled {
+    cursor: wait;
+    opacity: 0.6;
   }
 
   .account-card {
@@ -338,6 +440,10 @@
   const accountSearchInput = document.getElementById('accountSearchInput');
   const refreshBtn = document.getElementById('refreshBtn');
   const loadMoreBtn = document.getElementById('loadMoreBtn');
+  const bulkAccountDialog = document.getElementById('bulkAccountDialog');
+  const bulkAccountForm = document.getElementById('bulkAccountForm');
+  const bulkAccountFeedback = document.getElementById('bulkAccountFeedback');
+  const bulkAccountSubmitBtn = document.getElementById('bulkAccountSubmitBtn');
 
   const editModal = document.getElementById('editAccountBackContainer');
   const editForm = document.getElementById('editAccountForm');
@@ -621,6 +727,43 @@
   accountSearchInput.addEventListener('input', renderUsers);
   refreshBtn.addEventListener('click', () => getUsersList('refresh'));
   loadMoreBtn.addEventListener('click', () => getUsersList('load'));
+  document.getElementById('bulkAddAccountsBtn').addEventListener('click', () => {
+    bulkAccountFeedback.textContent = '';
+    bulkAccountFeedback.classList.remove('is-error');
+    bulkAccountDialog.showModal();
+  });
+  document.getElementById('bulkAccountCancelBtn').addEventListener('click', () => bulkAccountDialog.close());
+  bulkAccountForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!bulkAccountForm.reportValidity()) return;
+
+    bulkAccountSubmitBtn.disabled = true;
+    bulkAccountFeedback.textContent = 'Validating workbook and importing accounts...';
+    bulkAccountFeedback.classList.remove('is-error');
+    try {
+      const response = await fetch('/apiAuth/bulkAddAccounts', {
+        method: 'POST',
+        body: new FormData(bulkAccountForm)
+      });
+      const result = await readJsonResponse(response);
+      if (!response.ok) throw new Error(result.error || `Unable to import accounts (status ${response.status}).`);
+
+      const refreshed = await getUsersList('refresh');
+      const summary = `${result.imported} account${result.imported === 1 ? '' : 's'} imported; ${result.skipped} existing account${result.skipped === 1 ? '' : 's'} skipped.`;
+      const emailWarning = result.passwordEmailFailures && result.passwordEmailFailures.length
+        ? ` Password emails could not be sent to: ${result.passwordEmailFailures.join(', ')}.`
+        : '';
+      bulkAccountFeedback.textContent = `${summary}${emailWarning}`;
+      if (!refreshed) setStatus('Accounts were imported, but the list could not be refreshed.', true);
+      bulkAccountForm.reset();
+    } catch (error) {
+      console.error('Unable to bulk import accounts:', error);
+      bulkAccountFeedback.textContent = error.message || 'Unable to import accounts.';
+      bulkAccountFeedback.classList.add('is-error');
+    } finally {
+      bulkAccountSubmitBtn.disabled = false;
+    }
+  });
   updateButtons();
   getUsersList('refresh');
 </script>
