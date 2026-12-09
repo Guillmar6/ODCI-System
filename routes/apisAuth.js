@@ -1821,7 +1821,10 @@ router.get('/notifications', async function(req, res) {
             recent_tickets AS (
                 SELECT
                     'ticket:' || tickets.id AS id,
-                    'New ticket request' AS title,
+                    CASE
+                        WHEN tickets.ticket_subject = 'Password reset request' THEN 'Password reset requested'
+                        ELSE 'New ticket request'
+                    END AS title,
                     users.faculty_name || ' - ' || tickets.ticket_subject AS message,
                     'Requested' AS timestamp_label,
                     COALESCE(tickets.ticket_created_at, tickets.ticket_date::timestamp) AS occurred_at,
@@ -1830,6 +1833,21 @@ router.get('/notifications', async function(req, res) {
                 JOIN users ON users.id = tickets.ticket_name
                 WHERE tickets.ticket_status = 'Pending'
                 ORDER BY tickets.ticket_date DESC, tickets.id DESC
+                LIMIT 20
+            ),
+            recent_admin_password_resets AS (
+                SELECT
+                    'admin-password-reset:' || requests.id AS id,
+                    'Admin password reset requested' AS title,
+                    admins.admin_name || ' requested an admin password reset' AS message,
+                    'Requested' AS timestamp_label,
+                    requests.created_at AS occurred_at,
+                    '/admin/?view=tickets' AS href
+                FROM admin_password_reset_requests AS requests
+                JOIN admins ON admins.id = requests.admin_id
+                WHERE requests.request_status = 'Pending'
+                  AND $1::boolean
+                ORDER BY requests.created_at DESC, requests.id DESC
                 LIMIT 20
             )
             SELECT id, title, message,
@@ -1840,10 +1858,12 @@ router.get('/notifications', async function(req, res) {
                 SELECT * FROM recent_activities
                 UNION ALL
                 SELECT * FROM recent_tickets
+                UNION ALL
+                SELECT * FROM recent_admin_password_resets
             ) AS notifications
             ORDER BY occurred_at DESC, id DESC
             LIMIT 30
-        `);
+        `, [req.user.role === 'superAdmin']);
         res.status(200).json({ notifications: result.rows });
     } catch (err) {
         console.error('Unable to load admin notifications:', err);
@@ -2162,18 +2182,42 @@ router.get('/getTickets', async function(req, res, next) {
         const result = await pool.query(`
             SELECT tickets.id,
                    users.faculty_name AS ticket_name,
+                   users.email AS requester_email,
                    tickets.ticket_subject,
                    tickets.ticket_details,
                    tickets.ticket_proof,
                    tickets.ticket_feedback,
                    tickets.ticket_status,
+                   tickets.ticket_subject = 'Password reset request' AS is_password_reset,
+                   FALSE AS is_admin_password_reset,
                    TO_CHAR(tickets.ticket_date, 'YYYY-MM-DD') AS ticket_date
             FROM tickets
             JOIN users ON users.id = tickets.ticket_name
         `);
-        res.status(200).json({tickets: result.rows});
+        const tickets = result.rows;
+        if (req.user.role === 'superAdmin') {
+            const resetRequests = await pool.query(`
+                SELECT requests.id,
+                       admins.admin_name AS ticket_name,
+                       admins.admin_email AS requester_email,
+                       'Admin password reset request' AS ticket_subject,
+                       'An admin requested a password reset. Set a new password and email it to the registered address.' AS ticket_details,
+                       '' AS ticket_proof,
+                       NULL::text AS ticket_feedback,
+                       requests.request_status AS ticket_status,
+                       FALSE AS is_password_reset,
+                       TRUE AS is_admin_password_reset,
+                       TO_CHAR(requests.created_at, 'YYYY-MM-DD') AS ticket_date
+                FROM admin_password_reset_requests AS requests
+                JOIN admins ON admins.id = requests.admin_id
+                ORDER BY requests.created_at DESC, requests.id DESC
+            `);
+            tickets.push(...resetRequests.rows);
+        }
+        res.status(200).json({ tickets });
     } catch(err) {
-        console.error(err);
+        console.error('Unable to fetch tickets:', err);
+        return res.status(500).json({ error: 'Unable to load tickets.' });
     }
 });
 
@@ -2205,6 +2249,160 @@ router.post('/replyTicket', async function(req, res) {
     }
 });
 
+router.post('/setPasswordResetTicket', async function(req, res) {
+    const body = req.body || {};
+    const ticketId = typeof body.ticketId === 'string' ? body.ticketId.trim() : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const passwordLength = Array.from(newPassword).length;
+    if (!ticketId || ticketId.length > 255) {
+        return res.status(400).json({ error: 'The ticket identifier is invalid.' });
+    }
+    if (passwordLength < 8 || Buffer.byteLength(newPassword, 'utf8') > 72) {
+        return res.status(400).json({ error: 'Enter a password with at least 8 characters and no more than 72 bytes.' });
+    }
+
+    let client;
+    let transactionStarted = false;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        transactionStarted = true;
+
+        const result = await client.query(`
+            SELECT tickets.id,
+                   users.id AS user_id,
+                   users.faculty_name,
+                   users.email
+            FROM tickets
+            JOIN users ON users.id = tickets.ticket_name
+            WHERE tickets.id = $1
+              AND tickets.ticket_subject = 'Password reset request'
+              AND tickets.ticket_status = 'Pending'
+              AND users.role IN ('facultyMember', 'chairPerson')
+            FOR UPDATE OF tickets, users
+        `, [ticketId]);
+        const ticket = result.rows[0];
+        if (!ticket) {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+            return res.status(404).json({ error: 'Pending password reset request not found.' });
+        }
+
+        const passwordHash = await bcrypt.hash(newPassword, 12);
+        await client.query('UPDATE users SET password = $1 WHERE id = $2', [passwordHash, ticket.user_id]);
+        await emailMessage.sendMail({
+            from: `"ODCI Admin" <${process.env.SUPER_ADMIN_EMAIL}>`,
+            to: ticket.email,
+            subject: 'Your new faculty account password',
+            text: `Hello ${ticket.faculty_name},\n\nAn administrator reset your faculty account password. Your new password is:\n\n${newPassword}\n\nIf you did not request this change, contact your department administrator.`
+        });
+
+        await client.query(`
+            UPDATE tickets
+            SET ticket_status = 'Resolved',
+                ticket_status_updated_at = CURRENT_TIMESTAMP,
+                ticket_feedback = 'A new password was emailed to the registered address.'
+            WHERE id = $1
+        `, [ticketId]);
+        await client.query('COMMIT');
+        transactionStarted = false;
+        return res.status(200).json({ ticket: { id: ticketId, status: 'Resolved' } });
+    } catch (err) {
+        if (client && transactionStarted) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Unable to roll back faculty password reset:', rollbackError);
+            }
+        }
+        console.error('Unable to reset faculty password from ticket:', err);
+        return res.status(500).json({ error: 'Unable to reset the password and email it. Please try again.' });
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+});
+
+router.post('/setAdminPasswordResetRequest', async function(req, res) {
+    if (!req.user || req.user.role !== 'superAdmin') {
+        return res.status(403).json({ error: 'Only a super admin can resolve admin password reset requests.' });
+    }
+
+    const body = req.body || {};
+    const requestId = typeof body.requestId === 'string' ? body.requestId.trim() : '';
+    const newPassword = typeof body.newPassword === 'string' ? body.newPassword : '';
+    const passwordLength = Array.from(newPassword).length;
+    if (!requestId || requestId.length > 255) {
+        return res.status(400).json({ error: 'The reset request identifier is invalid.' });
+    }
+    if (passwordLength < 8 || Buffer.byteLength(newPassword, 'utf8') > 72) {
+        return res.status(400).json({ error: 'Enter a password with at least 8 characters and no more than 72 bytes.' });
+    }
+
+    let client;
+    let transactionStarted = false;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        transactionStarted = true;
+
+        const result = await client.query(`
+            SELECT requests.id,
+                   admins.id AS admin_id,
+                   admins.admin_name,
+                   admins.admin_email
+            FROM admin_password_reset_requests AS requests
+            JOIN admins ON admins.id = requests.admin_id
+            WHERE requests.id = $1
+              AND requests.request_status = 'Pending'
+            FOR UPDATE OF requests, admins
+        `, [requestId]);
+        const resetRequest = result.rows[0];
+        if (!resetRequest) {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+            return res.status(404).json({ error: 'Pending admin password reset request not found.' });
+        }
+
+        const passwordHash = await bcrypt.hash(newPassword, 12);
+        await client.query(
+            'UPDATE admins SET admin_password = $1 WHERE id = $2',
+            [passwordHash, resetRequest.admin_id]
+        );
+        await emailMessage.sendMail({
+            from: `"ODCI Admin" <${process.env.SUPER_ADMIN_EMAIL}>`,
+            to: resetRequest.admin_email,
+            subject: 'Your new administrator account password',
+            text: `Hello ${resetRequest.admin_name},\n\nA super admin reset your administrator account password. Your new password is:\n\n${newPassword}\n\nIf you did not request this change, contact your system administrator.`
+        });
+
+        await client.query(`
+            UPDATE admin_password_reset_requests
+            SET request_status = 'Resolved',
+                status_updated_at = CURRENT_TIMESTAMP
+            WHERE id = $1
+        `, [requestId]);
+        await client.query('COMMIT');
+        transactionStarted = false;
+        return res.status(200).json({ ticket: { id: requestId, status: 'Resolved' } });
+    } catch (err) {
+        if (client && transactionStarted) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Unable to roll back admin password reset request:', rollbackError);
+            }
+        }
+        console.error('Unable to resolve admin password reset request:', err);
+        return res.status(500).json({ error: 'Unable to reset the password and email it. Please try again.' });
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
+});
+
 router.post('/updateTicketStatus', async function(req, res) {
     const body = req.body || {};
     const ticketId = typeof body.ticketId === 'string' ? body.ticketId.trim() : '';
@@ -2226,15 +2424,19 @@ router.post('/updateTicketStatus', async function(req, res) {
                 END
             WHERE id = $1
               AND ticket_status IN ('Pending', 'Resolved')
+              AND ticket_subject <> 'Password reset request'
             RETURNING id, ticket_status AS status
         `, [ticketId, status]);
         if (result.rowCount) {
             return res.status(200).json({ ticket: result.rows[0] });
         }
 
-        const existing = await pool.query('SELECT id FROM tickets WHERE id = $1', [ticketId]);
+        const existing = await pool.query('SELECT id, ticket_subject FROM tickets WHERE id = $1', [ticketId]);
         if (!existing.rowCount) {
             return res.status(404).json({ error: 'Ticket not found.' });
+        }
+        if (existing.rows[0].ticket_subject === 'Password reset request') {
+            return res.status(409).json({ error: 'Use the password reset action to resolve this ticket.' });
         }
         return res.status(409).json({ error: 'Withdrawn tickets cannot be updated.' });
     } catch (err) {

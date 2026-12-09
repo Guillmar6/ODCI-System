@@ -412,6 +412,23 @@
     resize: vertical;
   }
 
+  .ticket-password-input {
+    box-sizing: border-box;
+    width: 100%;
+    min-height: 42px;
+    padding: 9px 12px;
+    border: 1px solid var(--tk-border);
+    border-radius: 7px;
+    color: var(--tk-text);
+    font: inherit;
+    font-size: 0.86rem;
+  }
+
+  .ticket-password-input:focus {
+    border-color: var(--tk-green);
+    outline: 3px solid rgb(24 121 78 / 14%);
+  }
+
   .ticket-reply-help,
   .ticket-reply-status,
   .ticket-action-status {
@@ -628,13 +645,16 @@
             <td class="ticket-subject">${escapeHtml(ticket.subject)}</td>
             <td>${escapeHtml(ticket.date || 'Not provided')}</td>
             <td>
-              <button type="button" class="proof-link" data-action="proof" data-id="${ticketId}">View proof</button>
+              ${ticket.isPasswordReset
+                || ticket.isAdminPasswordReset
+                ? '<span>Not required</span>'
+                : `<button type="button" class="proof-link" data-action="proof" data-id="${ticketId}">View proof</button>`}
             </td>
             <td>
               <span class="status-pill ${statusClass(ticket.status)}">${ticketStatus}</span>
             </td>
             <td>
-              <button type="button" class="review-btn" data-action="review" data-id="${ticketId}">Review</button>
+              <button type="button" class="review-btn" data-action="review" data-id="${ticketId}">${ticket.isPasswordReset || ticket.isAdminPasswordReset ? 'Set password' : 'Review'}</button>
             </td>
           </tr>
         `;
@@ -686,6 +706,57 @@
       }
     }
 
+    async function setPasswordResetTicket(ticket, button) {
+      const passwordInput = document.getElementById('ticketNewPassword');
+      const status = document.getElementById('ticketPasswordStatus');
+      const newPassword = passwordInput.value;
+      status.classList.remove('error', 'success');
+
+      if (Array.from(newPassword).length < 8 || new TextEncoder().encode(newPassword).length > 72) {
+        status.textContent = 'Enter a password with at least 8 characters and no more than 72 bytes.';
+        status.classList.add('error');
+        passwordInput.focus();
+        return;
+      }
+
+      button.disabled = true;
+      passwordInput.disabled = true;
+      status.textContent = 'Updating the password and emailing the account owner...';
+
+      try {
+        const endpoint = ticket.isAdminPasswordReset
+          ? '/apiAuth/setAdminPasswordResetRequest'
+          : '/apiAuth/setPasswordResetTicket';
+        const payload = ticket.isAdminPasswordReset
+          ? { requestId: ticket.id, newPassword }
+          : { ticketId: ticket.id, newPassword };
+        const response = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (!response.ok) {
+          throw new Error(result.error || `Unable to reset the password (status ${response.status}).`);
+        }
+        if (!result || !result.ticket || result.ticket.status !== 'Resolved') {
+          throw new Error('The password reset response is invalid.');
+        }
+
+        ticket.status = result.ticket.status;
+        closeModal();
+        renderStats();
+        renderTable();
+      } catch (error) {
+        console.error('Unable to complete ticket password reset:', error);
+        status.textContent = error.message || 'Unable to reset the password and email it.';
+        status.classList.add('error');
+      } finally {
+        button.disabled = false;
+        passwordInput.disabled = false;
+      }
+    }
+
     async function updateTicketStatus(ticket, status, button) {
       const actionStatus = document.getElementById('ticketActionStatus');
       button.disabled = true;
@@ -720,13 +791,18 @@
     }
 
     function openModal(ticket, mode) {
+      const isAdminPasswordReset = ticket.isAdminPasswordReset === true;
+      const isPasswordReset = ticket.isPasswordReset === true || isAdminPasswordReset;
+      const accountType = isAdminPasswordReset ? 'administrator' : 'faculty member';
       modalTitle.textContent = mode === 'proof'
         ? `Proof — ${ticket.id}`
-        : `Review Ticket — ${ticket.id}`;
+        : isPasswordReset
+          ? `Set Password — ${ticket.id}`
+          : `Review Ticket — ${ticket.id}`;
       const detailsMarkup = mode === 'proof'
         ? ''
         : `<p><strong>Details:</strong></p><div class="ticket-details">${escapeHtml(ticket.details || 'No details provided.')}</div>`;
-      const replyMarkup = mode === 'proof'
+      const replyMarkup = mode === 'proof' || isPasswordReset
         ? ''
         : `
           <section class="ticket-reply-editor">
@@ -740,14 +816,30 @@
             <p class="ticket-action-status" id="ticketActionStatus" role="status" aria-live="polite"></p>
           </section>
         `;
+      const passwordResetMarkup = mode === 'review' && isPasswordReset
+        ? `
+          <section class="ticket-reply-editor">
+            <p class="ticket-reply-help">Choose a new password. It will replace the current ${accountType} password and be sent to the registered email.</p>
+            <label for="ticketNewPassword">New password</label>
+            <input class="ticket-password-input" id="ticketNewPassword" type="password" minlength="8" maxlength="72" autocomplete="new-password">
+            <p class="ticket-reply-help">Use at least 8 characters. Passwords are emailed only to the registered address.</p>
+            <p class="ticket-reply-status" id="ticketPasswordStatus" role="status" aria-live="polite"></p>
+            <div class="ticket-reply-actions">
+              <button type="button" class="btn-primary-green" id="ticketSetPasswordButton">Set password and send email</button>
+            </div>
+          </section>
+        `
+        : '';
 
       modalBody.innerHTML = `
         <p><strong>Subject:</strong> ${escapeHtml(ticket.subject)}</p>
         ${detailsMarkup}
+        ${isPasswordReset ? `<p><strong>Registered email:</strong> ${escapeHtml(ticket.requesterEmail || 'Not provided')}</p>` : ''}
         <p><strong>Current Status:</strong> <span class="status-pill ${statusClass(ticket.status)}">${escapeHtml(ticket.status)}</span></p>
-        <p><strong>Attachment:</strong> ${escapeHtml(ticket.proof)}</p>
+        <p><strong>Attachment:</strong> ${escapeHtml(isPasswordReset ? 'Not required' : ticket.proof || 'Not provided')}</p>
         <p><strong>Submitted:</strong> ${escapeHtml(ticket.date || 'Not provided')}</p>
         ${replyMarkup}
+        ${passwordResetMarkup}
       `;
 
       const isReview = mode === 'review';
@@ -755,7 +847,7 @@
       const nextStatus = String(ticket.status).toLowerCase() === 'resolved' ? 'Pending' : 'Resolved';
       modalFooter.innerHTML = `
         <button type="button" class="btn-secondary" id="modalCancelBtn">Close</button>
-        ${isReview && !isWithdrawn
+        ${isReview && !isWithdrawn && !isPasswordReset
           ? `<button type="button" class="btn-primary-green" id="modalToggleStatusBtn">Mark as ${nextStatus}</button>`
           : ''}
       `;
@@ -764,6 +856,11 @@
       const replyButton = document.getElementById('ticketReplyButton');
       if (replyButton) {
         replyButton.addEventListener('click', () => saveTicketReply(ticket, replyButton));
+      }
+
+      const setPasswordButton = document.getElementById('ticketSetPasswordButton');
+      if (setPasswordButton) {
+        setPasswordButton.addEventListener('click', () => setPasswordResetTicket(ticket, setPasswordButton));
       }
 
       const toggleStatusBtn = document.getElementById('modalToggleStatusBtn');
@@ -790,10 +887,13 @@
         ticketsData = result.tickets.map(ticket => ({
           id: String(ticket.id),
           name: ticket.ticket_name,
+          requesterEmail: ticket.requester_email || '',
           subject: ticket.ticket_subject,
           details: ticket.ticket_details || '',
           feedback: ticket.ticket_feedback || '',
           proof: ticket.ticket_proof,
+          isPasswordReset: ticket.is_password_reset === true,
+          isAdminPasswordReset: ticket.is_admin_password_reset === true,
           status: ticket.ticket_status,
           date: ticket.ticket_date
         }));

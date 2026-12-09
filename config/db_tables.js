@@ -183,6 +183,18 @@ function admins() {
             admin_password VARCHAR(255) NOT NULL,
             role VARCHAR(255) NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS "admin_password_reset_requests"(
+            id VARCHAR(255) PRIMARY KEY,
+            admin_id INT REFERENCES admins(id) ON DELETE CASCADE NOT NULL,
+            request_status VARCHAR(255) NOT NULL DEFAULT 'Pending',
+            created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            status_updated_at TIMESTAMP
+        );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS admin_password_reset_one_pending_per_admin
+        ON admin_password_reset_requests(admin_id)
+        WHERE request_status = 'Pending';
     `);
 }
 

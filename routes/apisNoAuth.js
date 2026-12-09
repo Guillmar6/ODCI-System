@@ -6,9 +6,9 @@ const jwt = require('jsonwebtoken');
 const rateLimit = require('express-rate-limit');
 
 const pool = require('../config/db');
-const emailMessage = require('../config/email');
 
 const router = express.Router();
+const passwordResetRequestSubject = 'Password reset request';
 const adminPasswordResetLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 5,
@@ -16,8 +16,18 @@ const adminPasswordResetLimiter = rateLimit({
     legacyHeaders: false,
     message: 'Too many password reset requests. Please try again later.'
 });
+const facultyPasswordResetRequestLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: 'Too many password reset requests. Please try again later.'
+});
 const adminPasswordResetNotice = encodeURIComponent(
-    'If this email matches an admin account, a new password will be sent.'
+    'If this email matches an admin account, a super admin will review the reset request.'
+);
+const facultyPasswordResetNotice = encodeURIComponent(
+    'If this email matches an active faculty account, admins have been notified.'
 );
 
 function isSameOriginRequest(req) {
@@ -141,57 +151,90 @@ router.post('/admin/forgot-password', adminPasswordResetLimiter, async function(
         return res.redirect(`/admin/login?message=${adminPasswordResetNotice}`);
     }
 
-    let client;
-    let transactionStarted = false;
     try {
-        client = await pool.connect();
-        await client.query('BEGIN');
-        transactionStarted = true;
-
-        const result = await client.query(`
-            SELECT id, admin_name, admin_email
+        const accountResult = await pool.query(`
+            SELECT id
             FROM admins
             WHERE LOWER(admin_email) = LOWER($1)
             LIMIT 1
-            FOR UPDATE
         `, [email]);
-        const admin = result.rows[0];
-        if (!admin) {
-            await client.query('ROLLBACK');
-            transactionStarted = false;
-            return res.redirect(`/admin/login?message=${adminPasswordResetNotice}`);
-        }
-
-        const temporaryPassword = crypto.randomBytes(24).toString('hex');
-        const passwordHash = await bcrypt.hash(temporaryPassword, 12);
-        await client.query(
-            'UPDATE admins SET admin_password = $1 WHERE id = $2',
-            [passwordHash, admin.id]
-        );
-
-        await emailMessage.sendMail({
-            from: `"ODCI Admin" <${process.env.SUPER_ADMIN_EMAIL}>`,
-            to: admin.admin_email,
-            subject: 'Your new ODCI administrator password',
-            text: `Hello ${admin.admin_name},\n\nA password reset was requested for your ODCI administrator account. Your new password is:\n\n${temporaryPassword}\n\nIf you did not request this reset, contact your system administrator.`
-        });
-
-        await client.query('COMMIT');
-        transactionStarted = false;
-        return res.redirect(`/admin/login?message=${adminPasswordResetNotice}`);
-    } catch (err) {
-        if (client && transactionStarted) {
-            try {
-                await client.query('ROLLBACK');
-            } catch (rollbackError) {
-                console.error('Unable to roll back admin password reset:', rollbackError);
+        const account = accountResult.rows[0];
+        if (account) {
+            const existingRequest = await pool.query(`
+                SELECT id
+                FROM admin_password_reset_requests
+                WHERE admin_id = $1
+                  AND request_status = 'Pending'
+                LIMIT 1
+            `, [account.id]);
+            if (!existingRequest.rowCount) {
+                const requestId = `AR-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+                await pool.query(`
+                    INSERT INTO admin_password_reset_requests(id, admin_id)
+                    VALUES($1, $2)
+                    ON CONFLICT DO NOTHING
+                `, [requestId, account.id]);
             }
         }
+
+        return res.redirect(`/admin/login?message=${adminPasswordResetNotice}`);
+    } catch (err) {
         return next(err);
-    } finally {
-        if (client) {
-            client.release();
+    }
+});
+
+router.post('/password-reset-request', facultyPasswordResetRequestLimiter, async function(req, res, next) {
+    if (!isSameOriginRequest(req)) return res.sendStatus(403);
+
+    const values = req.body || {};
+    const email = typeof values.email === 'string' ? values.email.trim() : '';
+    if (!email || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.redirect(`/login?message=${facultyPasswordResetNotice}`);
+    }
+
+    try {
+        const accountResult = await pool.query(`
+            SELECT id
+            FROM users
+            WHERE LOWER(email) = LOWER($1)
+              AND role IN ('facultyMember', 'chairPerson')
+            LIMIT 1
+        `, [email]);
+        const account = accountResult.rows[0];
+        if (account) {
+            const existingRequest = await pool.query(`
+                SELECT id
+                FROM tickets
+                WHERE ticket_name = $1
+                  AND ticket_subject = $2
+                  AND ticket_status = 'Pending'
+                LIMIT 1
+            `, [account.id, passwordResetRequestSubject]);
+
+            if (!existingRequest.rowCount) {
+                const ticketId = `PR-${Date.now()}-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+                await pool.query(`
+                    INSERT INTO tickets(
+                        id,
+                        ticket_name,
+                        ticket_subject,
+                        ticket_details,
+                        ticket_proof,
+                        ticket_status
+                    )
+                    VALUES($1, $2, $3, $4, '', 'Pending')
+                `, [
+                    ticketId,
+                    account.id,
+                    passwordResetRequestSubject,
+                    'Faculty member requested a password reset. Set a new password and email it to the registered address.'
+                ]);
+            }
         }
+
+        return res.redirect(`/login?message=${facultyPasswordResetNotice}`);
+    } catch (err) {
+        return next(err);
     }
 });
 
