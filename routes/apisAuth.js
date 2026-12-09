@@ -343,6 +343,7 @@ userTicketsRouter.get('/myAsyncSchedules', async function(req, res) {
         const result = await pool.query(`
             SELECT id,
                    schedule_year AS "scheduleYear",
+                   TO_CHAR(specific_date, 'YYYY-MM-DD') AS "specificDate",
                    day_of_week AS "dayOfWeek",
                    TO_CHAR(start_time, 'HH24:MI') AS "startTime",
                    TO_CHAR(end_time, 'HH24:MI') AS "endTime",
@@ -405,7 +406,10 @@ userTicketsRouter.post('/uploadAsyncSchedule', handleAsyncScheduleUpload, async 
     try {
         client = await pool.connect();
         await client.query('BEGIN');
-        await client.query('DELETE FROM user_async_schedules WHERE user_id = $1', [userId]);
+        await client.query(
+            'DELETE FROM user_async_schedules WHERE user_id = $1 AND specific_date IS NULL',
+            [userId]
+        );
 
         for (const schedule of schedulesToSave) {
             await client.query(`
@@ -630,6 +634,7 @@ userTicketsRouter.post('/submitAsyncActivity', handleAsyncActivityUpload, async 
               AND schedule.user_id = $1
               AND schedule.day_of_week = $3
               AND schedule.schedule_year = EXTRACT(YEAR FROM $5::date)::INT
+              AND (schedule.specific_date IS NULL OR schedule.specific_date = $5::date)
             RETURNING id
         `, [
             userId,
@@ -1171,6 +1176,8 @@ router.get('/getReportsAnalytics', async function(req, res) {
                 FROM calendar
                 JOIN user_async_schedules AS schedules
                   ON schedules.schedule_year = EXTRACT(YEAR FROM calendar.activity_date)::integer
+                 AND (schedules.specific_date IS NULL
+                      OR schedules.specific_date = calendar.activity_date)
                  AND schedules.day_of_week = CASE EXTRACT(ISODOW FROM calendar.activity_date)::integer
                      WHEN 1 THEN 'Monday'
                      WHEN 2 THEN 'Tuesday'
@@ -1324,6 +1331,134 @@ router.get('/getAsyncScheduleSubmissions/:userId/:activityDate', async function(
     }
 });
 
+router.post('/getAsyncScheduleSubmissionStatus', async function(req, res) {
+    const body = req.body || {};
+    const userIds = Array.isArray(body.userIds) ? body.userIds.map(Number) : [];
+    const startDate = body.startDate;
+    const endDate = body.endDate;
+
+    if (!userIds.length || userIds.length > 100 ||
+        userIds.some(userId => !Number.isSafeInteger(userId) || userId <= 0)) {
+        return res.status(400).json({ error: 'The faculty list is invalid.' });
+    }
+    if (typeof startDate !== 'string' || typeof endDate !== 'string' ||
+        !getWeekdayFromDate(startDate) || !getWeekdayFromDate(endDate) ||
+        Date.parse(endDate) < Date.parse(startDate) ||
+        Date.parse(endDate) - Date.parse(startDate) > 41 * 24 * 60 * 60 * 1000) {
+        return res.status(400).json({ error: 'The activity date range is invalid.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            SELECT user_id AS "userId",
+                   TO_CHAR(activity_date, 'YYYY-MM-DD') AS "activityDate",
+                   BOOL_OR(submitted_at::date <= activity_date) AS "onTime"
+            FROM async_activity_submissions
+            WHERE user_id = ANY($1::integer[])
+              AND activity_date BETWEEN $2::date AND $3::date
+            GROUP BY user_id, activity_date
+        `, [userIds, startDate, endDate]);
+        res.status(200).json({ statuses: result.rows });
+    } catch (err) {
+        console.error('Unable to fetch async activity submission statuses:', err);
+        res.status(500).json({ error: 'Unable to load activity submission statuses.' });
+    }
+});
+
+router.get('/getAsyncScheduleFaculty', authorizedRole('superAdmin'), async function(req, res) {
+    try {
+        const result = await pool.query(`
+            SELECT users.id,
+                   users.faculty_name AS "facultyName",
+                   departments.department_name AS "departmentName"
+            FROM users
+            LEFT JOIN departments ON departments.id = users.department
+            WHERE users.role = 'facultyMember'
+            ORDER BY users.faculty_name ASC, users.id ASC
+        `);
+        res.status(200).json({ faculty: result.rows });
+    } catch (err) {
+        console.error('Unable to fetch faculty for async schedule assignment:', err);
+        res.status(500).json({ error: 'Unable to load faculty members.' });
+    }
+});
+
+router.post('/assignAsyncSchedule', authorizedRole('superAdmin'), async function(req, res) {
+    const body = req.body || {};
+    const userId = Number(body.userId);
+    const scheduleType = body.scheduleType;
+    const isSpecificDate = scheduleType === 'specificDate';
+    const specificDate = isSpecificDate && typeof body.specificDate === 'string'
+        ? body.specificDate
+        : null;
+    const scheduleYear = isSpecificDate
+        ? Number(specificDate && specificDate.slice(0, 4))
+        : Number(body.scheduleYear);
+    const dayOfWeek = isSpecificDate
+        ? getWeekdayFromDate(specificDate)
+        : body.dayOfWeek;
+    const startTime = body.startTime;
+    const endTime = body.endTime;
+    const scheduleText = typeof body.scheduleText === 'string' ? body.scheduleText.trim() : '';
+    const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const timePattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+    if (!Number.isSafeInteger(userId) || userId <= 0 ||
+        !['recurring', 'specificDate'].includes(scheduleType) ||
+        !Number.isSafeInteger(scheduleYear) || scheduleYear < 1900 || scheduleYear > 9999 ||
+        (isSpecificDate && !getWeekdayFromDate(specificDate)) ||
+        !weekdays.includes(dayOfWeek) ||
+        (!isSpecificDate && body.specificDate != null) ||
+        typeof startTime !== 'string' || !timePattern.test(startTime) ||
+        typeof endTime !== 'string' || !timePattern.test(endTime) ||
+        startTime >= endTime ||
+        !scheduleText || scheduleText.length > 500) {
+        return res.status(400).json({ error: 'The schedule details are invalid.' });
+    }
+
+    try {
+        const facultyResult = await pool.query(
+            "SELECT id FROM users WHERE id = $1 AND role = 'facultyMember'",
+            [userId]
+        );
+        if (!facultyResult.rowCount) {
+            return res.status(404).json({ error: 'Faculty member not found.' });
+        }
+
+        const result = await pool.query(`
+            INSERT INTO user_async_schedules(
+                user_id,
+                schedule_year,
+                specific_date,
+                day_of_week,
+                start_time,
+                end_time,
+                schedule_text
+            )
+            SELECT $1, $2, $7::date, $3, $4::time, $5::time, $6
+            WHERE NOT EXISTS (
+                SELECT 1
+                FROM user_async_schedules
+                WHERE user_id = $1
+                  AND schedule_year = $2
+                  AND day_of_week = $3
+                  AND start_time = $4::time
+                  AND end_time = $5::time
+                  AND schedule_text = $6
+                  AND specific_date IS NOT DISTINCT FROM $7::date
+            )
+            RETURNING id
+        `, [userId, scheduleYear, dayOfWeek, startTime, endTime, scheduleText, specificDate]);
+        if (!result.rowCount) {
+            return res.status(409).json({ error: 'This schedule is already assigned.' });
+        }
+        res.status(201).json({ id: result.rows[0].id, message: 'Schedule assigned.' });
+    } catch (err) {
+        console.error('Unable to assign async schedule:', err);
+        res.status(500).json({ error: 'Unable to assign the schedule.' });
+    }
+});
+
 router.post('/getAsyncSchedules', async function(req, res) {
     const body = req.body || {};
     const offset = body.offset === undefined || body.offset === null
@@ -1350,7 +1485,8 @@ router.post('/getAsyncSchedules', async function(req, res) {
                        departments.department_name
                 FROM users
                 LEFT JOIN departments ON departments.id = users.department
-                WHERE ($1::integer IS NULL OR users.department = $1)
+                WHERE users.role = 'facultyMember'
+                  AND ($1::integer IS NULL OR users.department = $1)
                 ORDER BY users.faculty_name ASC, users.id ASC
                 LIMIT 21 OFFSET $2
             )
@@ -1360,6 +1496,7 @@ router.post('/getAsyncSchedules', async function(req, res) {
                    page_users.department_name,
                    schedules.id AS schedule_id,
                    schedules.schedule_year AS "scheduleYear",
+                   TO_CHAR(schedules.specific_date, 'YYYY-MM-DD') AS "specificDate",
                    schedules.day_of_week AS "dayOfWeek",
                    TO_CHAR(schedules.start_time, 'HH24:MI') AS "startTime",
                    TO_CHAR(schedules.end_time, 'HH24:MI') AS "endTime",
@@ -1399,6 +1536,7 @@ router.post('/getAsyncSchedules', async function(req, res) {
             if (row.schedule_id !== null) {
                 user.schedules.push({
                     scheduleYear: row.scheduleYear,
+                    specificDate: row.specificDate,
                     dayOfWeek: row.dayOfWeek,
                     startTime: row.startTime,
                     endTime: row.endTime,

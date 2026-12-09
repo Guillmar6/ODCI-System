@@ -76,6 +76,7 @@ function userAsyncSchedules() {
             id SERIAL PRIMARY KEY,
             user_id INT REFERENCES users(id) ON DELETE CASCADE NOT NULL,
             schedule_year INT NOT NULL,
+            specific_date DATE,
             day_of_week VARCHAR(10) NOT NULL,
             start_time TIME NOT NULL,
             end_time TIME NOT NULL,
@@ -96,11 +97,18 @@ function userAsyncSchedules() {
         ALTER TABLE user_async_schedules
         ALTER COLUMN schedule_year SET NOT NULL;
 
+        ALTER TABLE user_async_schedules
+        ADD COLUMN IF NOT EXISTS specific_date DATE;
+
         CREATE INDEX IF NOT EXISTS user_async_schedules_user_day_idx
         ON user_async_schedules(user_id, day_of_week, start_time);
 
         CREATE INDEX IF NOT EXISTS user_async_schedules_user_year_day_idx
         ON user_async_schedules(user_id, schedule_year, day_of_week, start_time);
+
+        CREATE INDEX IF NOT EXISTS user_async_schedules_user_specific_date_idx
+        ON user_async_schedules(user_id, specific_date)
+        WHERE specific_date IS NOT NULL;
     `);
 }
 

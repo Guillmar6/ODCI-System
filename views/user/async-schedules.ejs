@@ -622,7 +622,9 @@
     function schedulesForDate(date) {
       return schedules.filter(schedule =>
         Number(schedule.scheduleYear) === selectedYear &&
-        schedule.dayOfWeek === date.dayOfWeek
+        (schedule.specificDate
+          ? schedule.specificDate === date.activityDate
+          : schedule.dayOfWeek === date.dayOfWeek)
       );
     }
 
@@ -644,7 +646,7 @@
 
           const time = document.createElement('div');
           time.className = 'uas-detail-time';
-          time.textContent = `${schedule.startTime}–${schedule.endTime}`;
+          time.textContent = `${schedule.specificDate ? 'One-time · ' : ''}${schedule.startTime}–${schedule.endTime}`;
 
           const text = document.createElement('div');
           text.className = 'uas-detail-text';
@@ -677,7 +679,7 @@
         const badge = document.createElement('span');
         badge.className = 'uas-badge uas-status-async';
         badge.textContent = daySchedules.length === 1
-          ? 'Async'
+          ? (daySchedules[0].specificDate ? 'One-time' : 'Async')
           : `${daySchedules.length} Async`;
         button.appendChild(badge);
       } else {

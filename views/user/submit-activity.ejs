@@ -880,18 +880,20 @@
       const activityYear = Number(dateInput.value.slice(0, 4));
       const matchingSchedules = asyncSchedules.filter(schedule =>
         Number(schedule.scheduleYear) === activityYear &&
-        schedule.dayOfWeek === weekday
+        (schedule.specificDate
+          ? schedule.specificDate === dateInput.value
+          : schedule.dayOfWeek === weekday)
       );
       if (!matchingSchedules.length) {
-        addOption('', `No async entries on ${weekday} in ${activityYear}`);
-        scheduleHelpText.textContent = `No saved async schedule entries were found for ${weekday} in ${activityYear}.`;
+        addOption('', 'No async entries assigned for this date');
+        scheduleHelpText.textContent = `No saved async schedule entries were found for ${dateInput.value}.`;
         return;
       }
 
       addOption('', 'Select an async schedule entry');
       matchingSchedules.forEach(schedule => {
         const summary = String(schedule.scheduleText || '').replace(/\s+/g, ' ').trim();
-        const label = `${schedule.startTime}–${schedule.endTime} · ${summary}`;
+        const label = `${schedule.specificDate ? 'One-time · ' : ''}${schedule.startTime}–${schedule.endTime} · ${summary}`;
         addOption(String(schedule.id), label);
       });
       if (preferredId && matchingSchedules.some(schedule => String(schedule.id) === String(preferredId))) {
@@ -918,9 +920,13 @@
       }
 
       const activityWeekday = getWeekdayFromDate(dateInput.value);
+      const activityYear = Number(dateInput.value.slice(0, 4));
       const selectedSchedule = asyncSchedules.find(schedule => (
         String(schedule.id) === scheduleSelect.value
-        && schedule.dayOfWeek === activityWeekday
+        && Number(schedule.scheduleYear) === activityYear
+        && (schedule.specificDate
+          ? schedule.specificDate === dateInput.value
+          : schedule.dayOfWeek === activityWeekday)
       ));
       if (!selectedSchedule) {
         scheduleSelect.classList.add('is-invalid');
