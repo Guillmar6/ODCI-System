@@ -766,6 +766,28 @@
     font-size: 0.77rem;
   }
 
+  .submission-details-toggle {
+    margin-top: 9px;
+    padding: 5px 9px;
+    border: 1px solid var(--schedule-border);
+    border-radius: 4px;
+    background: #fff;
+    color: var(--schedule-green-dark);
+    font-size: 0.7rem;
+    cursor: pointer;
+  }
+
+  .submission-expanded-details {
+    margin-top: 9px;
+    padding-top: 8px;
+    border-top: 1px solid var(--schedule-border);
+  }
+
+  .submission-expanded-details a {
+    color: var(--schedule-green-dark);
+    overflow-wrap: anywhere;
+  }
+
   .submission-timing {
     flex: 0 0 auto;
     font-size: 0.68rem;
@@ -1497,9 +1519,48 @@
             'submission-meta',
             `Scheduled: ${submission.scheduleStart}–${submission.scheduleEnd} · ${submission.scheduleText}`
           ));
-          if (submission.description) {
-            card.appendChild(createDetailElement('p', 'submission-meta', submission.description));
+          const detailId = `submission-details-${submission.id}`;
+          const detailToggle = createDetailElement('button', 'submission-details-toggle', 'View details');
+          detailToggle.type = 'button';
+          detailToggle.setAttribute('aria-expanded', 'false');
+          detailToggle.setAttribute('aria-controls', detailId);
+          const detailPanel = createDetailElement('div', 'submission-expanded-details');
+          detailPanel.id = detailId;
+          detailPanel.hidden = true;
+
+          const description = createDetailElement('p', 'submission-meta');
+          description.appendChild(createDetailElement('strong', '', 'Description: '));
+          description.appendChild(document.createTextNode(submission.description || 'Not provided'));
+          detailPanel.appendChild(description);
+
+          const proof = createDetailElement('p', 'submission-meta');
+          proof.appendChild(createDetailElement('strong', '', 'Proof: '));
+          if (submission.proofType === 'link' && submission.proofLink) {
+            try {
+              const proofUrl = new URL(submission.proofLink);
+              if (proofUrl.protocol === 'http:' || proofUrl.protocol === 'https:') {
+                const proofAnchor = createDetailElement('a', '', submission.proofLink);
+                proofAnchor.href = proofUrl.href;
+                proofAnchor.target = '_blank';
+                proofAnchor.rel = 'noopener noreferrer';
+                proof.appendChild(proofAnchor);
+              } else {
+                proof.appendChild(document.createTextNode('Invalid proof link'));
+              }
+            } catch (error) {
+              proof.appendChild(document.createTextNode('Invalid proof link'));
+            }
+          } else if (submission.proofType === 'file') {
+            const proofAnchor = createDetailElement('a', '', submission.proofName || 'View attachment');
+            proofAnchor.href = `/apiAuth/getAsyncScheduleSubmissionProof/${encodeURIComponent(submission.id)}`;
+            proofAnchor.target = '_blank';
+            proofAnchor.rel = 'noopener noreferrer';
+            proof.appendChild(proofAnchor);
+          } else {
+            proof.appendChild(document.createTextNode('Not available'));
           }
+          detailPanel.appendChild(proof);
+          card.append(detailToggle, detailPanel);
           submissionSection.appendChild(card);
         });
       }
@@ -1633,6 +1694,17 @@
       event.preventDefault();
       const user = loadedUsers.find(item => String(item.id) === button.dataset.userId);
       if (user) openActivityDetails(user, button.dataset.date);
+    });
+
+    detailsContent.addEventListener('click', event => {
+      const toggle = event.target.closest('button.submission-details-toggle');
+      if (!toggle) return;
+      const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+      if (!panel) return;
+      const expanded = toggle.getAttribute('aria-expanded') !== 'true';
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? 'Hide details' : 'View details';
+      panel.hidden = !expanded;
     });
 
     detailsClose.addEventListener('click', () => detailsDialog.close());

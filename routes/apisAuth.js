@@ -1373,6 +1373,9 @@ router.get('/getAsyncScheduleSubmissions/:userId/:activityDate', async function(
                    TO_CHAR(activity_date, 'YYYY-MM-DD') AS "activityDate",
                    activity_title AS "activityTitle",
                    description,
+                   proof_type AS "proofType",
+                   proof_link AS "proofLink",
+                   proof_name AS "proofName",
                    schedule_day AS "scheduleDay",
                    TO_CHAR(schedule_start_time, 'HH24:MI') AS "scheduleStart",
                    TO_CHAR(schedule_end_time, 'HH24:MI') AS "scheduleEnd",
@@ -1388,6 +1391,51 @@ router.get('/getAsyncScheduleSubmissions/:userId/:activityDate', async function(
     } catch (err) {
         console.error('Unable to fetch async activity submissions for admin schedule:', err);
         res.status(500).json({ error: 'Unable to load async activity submissions.' });
+    }
+});
+
+router.get('/getAsyncScheduleSubmissionProof/:submissionId', async function(req, res) {
+    const submissionId = Number(req.params.submissionId);
+    if (!Number.isSafeInteger(submissionId) || submissionId <= 0) {
+        return res.status(404).json({ error: 'Proof attachment not found.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            SELECT proof_path
+            FROM async_activity_submissions
+            WHERE id = $1
+              AND proof_type = 'file'
+        `, [submissionId]);
+        if (!result.rows.length || !result.rows[0].proof_path) {
+            return res.status(404).json({ error: 'Proof attachment not found.' });
+        }
+
+        const filePath = path.resolve(__dirname, '..', result.rows[0].proof_path);
+        const uploadsRoot = `${path.resolve(asyncActivityAttachmentsDirectory)}${path.sep}`;
+        if (!filePath.toLowerCase().startsWith(uploadsRoot.toLowerCase())) {
+            console.error('Stored async activity proof path is outside the upload directory.');
+            return res.status(500).json({ error: 'Unable to access the proof attachment.' });
+        }
+
+        res.set('Content-Disposition', 'inline');
+        res.sendFile(filePath, function(err) {
+            if (err) {
+                if (!res.headersSent) {
+                    console.error('Unable to retrieve async activity proof for admin:', err);
+                    res.status(err.code === 'ENOENT' ? 404 : 500).json({
+                        error: err.code === 'ENOENT'
+                            ? 'Proof attachment is no longer available.'
+                            : 'Unable to retrieve the proof attachment.'
+                    });
+                } else {
+                    console.error('Async activity proof response failed:', err);
+                }
+            }
+        });
+    } catch (err) {
+        console.error('Unable to retrieve async activity proof for admin:', err);
+        res.status(500).json({ error: 'Unable to retrieve the proof attachment.' });
     }
 });
 
