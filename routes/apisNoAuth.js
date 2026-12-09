@@ -1,11 +1,35 @@
 require('dotenv').config();
+const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
+const rateLimit = require('express-rate-limit');
 
 const pool = require('../config/db');
+const emailMessage = require('../config/email');
 
 const router = express.Router();
+const adminPasswordResetLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 5,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: 'Too many password reset requests. Please try again later.'
+});
+const adminPasswordResetNotice = encodeURIComponent(
+    'If this email matches an admin account, a new password will be sent.'
+);
+
+function isSameOriginRequest(req) {
+    const origin = req.get('origin');
+    if (!origin) return false;
+
+    try {
+        return new URL(origin).host.toLowerCase() === req.get('host').toLowerCase();
+    } catch (err) {
+        return false;
+    }
+}
 
 async function verifyAdminPassword(password, storedPassword) {
     if (typeof storedPassword !== 'string') return false;
@@ -106,6 +130,69 @@ router.post('/admin/login', async function(req, res, next) {
         console.error(err);
     }
     res.redirect('/admin?view=dashboard');
+});
+
+router.post('/admin/forgot-password', adminPasswordResetLimiter, async function(req, res, next) {
+    if (!isSameOriginRequest(req)) return res.sendStatus(403);
+
+    const values = req.body || {};
+    const email = typeof values.email === 'string' ? values.email.trim() : '';
+    if (!email || email.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.redirect(`/admin/login?message=${adminPasswordResetNotice}`);
+    }
+
+    let client;
+    let transactionStarted = false;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        transactionStarted = true;
+
+        const result = await client.query(`
+            SELECT id, admin_name, admin_email
+            FROM admins
+            WHERE LOWER(admin_email) = LOWER($1)
+            LIMIT 1
+            FOR UPDATE
+        `, [email]);
+        const admin = result.rows[0];
+        if (!admin) {
+            await client.query('ROLLBACK');
+            transactionStarted = false;
+            return res.redirect(`/admin/login?message=${adminPasswordResetNotice}`);
+        }
+
+        const temporaryPassword = crypto.randomBytes(24).toString('hex');
+        const passwordHash = await bcrypt.hash(temporaryPassword, 12);
+        await client.query(
+            'UPDATE admins SET admin_password = $1 WHERE id = $2',
+            [passwordHash, admin.id]
+        );
+
+        await emailMessage.sendMail({
+            from: `"ODCI Admin" <${process.env.SUPER_ADMIN_EMAIL}>`,
+            to: admin.admin_email,
+            subject: 'Your new ODCI administrator password',
+            text: `Hello ${admin.admin_name},\n\nA password reset was requested for your ODCI administrator account. Your new password is:\n\n${temporaryPassword}\n\nIf you did not request this reset, contact your system administrator.`
+        });
+
+        await client.query('COMMIT');
+        transactionStarted = false;
+        return res.redirect(`/admin/login?message=${adminPasswordResetNotice}`);
+    } catch (err) {
+        if (client && transactionStarted) {
+            try {
+                await client.query('ROLLBACK');
+            } catch (rollbackError) {
+                console.error('Unable to roll back admin password reset:', rollbackError);
+            }
+        }
+        return next(err);
+    } finally {
+        if (client) {
+            client.release();
+        }
+    }
 });
 
 // Logout

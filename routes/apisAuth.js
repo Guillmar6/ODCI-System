@@ -1,13 +1,13 @@
 require('dotenv').config();
 const crypto = require('crypto');
 const fs = require('fs');
-const nodemailer = require('nodemailer');
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const path = require('path');
 const multer = require('multer');
 
 const pool = require('../config/db');
+const emailMessage = require('../config/email');
 const { authorizedRole } = require('../config/auth');
 const { parseAsyncScheduleWorkbook } = require('./asyncScheduleParser');
 
@@ -1136,13 +1136,6 @@ userTicketsRouter.post('/submitAsyncActivity', handleAsyncActivityUpload, async 
 });
 
 // Send Email message
-const emailMessage = nodemailer.createTransport({
-    service: 'gmail',
-    auth: {
-        user: process.env.SUPER_ADMIN_EMAIL,
-        pass: process.env.SUPER_ADMIN_EMAIL_PASSWORD
-    }
-});
 router.post('/sendEmailMessage', authorizedRole('superAdmin'), async function(req, res, next) {
     const {
         userEmail,

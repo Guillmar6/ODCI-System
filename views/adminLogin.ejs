@@ -44,12 +44,45 @@
                     <input type="checkbox" name="rememberMe" id="rememberId"> <p id="rememberTxt">Remember me</p>
                 </div>
                 <div id="forgotPassChild">
-                    <a href="" id="forgotPass">Forgot password?</a>
+                    <a href="#forgotPasswordDialog" id="forgotPass" aria-haspopup="dialog">Forgot password?</a>
                 </div>
             </div>
             <input type="submit" value="Log in" id="loginBtn">
         </form>
     </div>
 
+    <dialog id="forgotPasswordDialog" aria-labelledby="forgotPasswordTitle">
+        <form action="/api/admin/forgot-password" method="post">
+            <h2 id="forgotPasswordTitle">Reset admin password</h2>
+            <p id="forgotPasswordDescription">Enter the email address linked to your admin account. If it matches, a new password will be emailed to you.</p>
+            <label for="forgotPasswordEmail">Admin email</label>
+            <input class="userInputs" type="email" name="email" id="forgotPasswordEmail"
+                autocomplete="email" maxlength="255" required placeholder="name@example.com">
+            <div id="forgotPasswordActions">
+                <button type="button" id="forgotPasswordCancel">Cancel</button>
+                <button type="submit" id="forgotPasswordSubmit">Send password</button>
+            </div>
+        </form>
+    </dialog>
+
+    <script>
+        const forgotPasswordDialog = document.getElementById('forgotPasswordDialog');
+        const forgotPasswordLink = document.getElementById('forgotPass');
+        const forgotPasswordEmail = document.getElementById('forgotPasswordEmail');
+
+        forgotPasswordLink.addEventListener('click', function(event) {
+            event.preventDefault();
+            forgotPasswordDialog.showModal();
+            forgotPasswordEmail.focus();
+        });
+
+        document.getElementById('forgotPasswordCancel').addEventListener('click', function() {
+            forgotPasswordDialog.close();
+        });
+
+        forgotPasswordDialog.addEventListener('click', function(event) {
+            if (event.target === forgotPasswordDialog) forgotPasswordDialog.close();
+        });
+    </script>
 </body>
 </html>
