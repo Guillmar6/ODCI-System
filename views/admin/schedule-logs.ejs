@@ -1,7 +1,7 @@
 <main class="schedule-page">
   <header class="schedule-page-header">
     <div>
-      <p class="schedule-breadcrumb"><%= role === 'superAdmin' ? 'SUPER ADMIN' : 'ADMIN' %> / SCHEDULE LOGS</p>
+      <p class="schedule-breadcrumb"><%= role === 'chairPerson' ? 'CHAIRPERSON' : role === 'superAdmin' ? 'SUPER ADMIN' : 'ADMIN' %> / SCHEDULE LOGS</p>
       <h1>Schedule Logs</h1>
       <p class="schedule-page-description">Track assigned schedules and faculty submissions by week.</p>
     </div>
@@ -42,7 +42,7 @@
     </div>
 
     <div class="schedule-filters">
-      <div class="filter-row">
+      <div class="filter-row" <% if (role === 'chairPerson') { %>hidden<% } %>>
         <span class="filter-label">Department</span>
         <div class="filter-options" id="departmentFilters" aria-label="Filter by department">
           <span class="filter-loading">Loading departments...</span>
@@ -336,6 +336,10 @@
     align-items: center;
     gap: 9px;
     min-height: 36px;
+  }
+
+  .filter-row[hidden] {
+    display: none;
   }
 
   .filter-label {
@@ -1064,6 +1068,18 @@
 
 <script>
   (function () {
+    const role = '<%= role %>';
+    const apiBase = role === 'chairPerson' ? '/apiUser' : '/apiAuth';
+    const requestedDate = new URLSearchParams(window.location.search).get('date');
+    let focusDate = null;
+    if (requestedDate && /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)) {
+      const parsedFocusDate = new Date(`${requestedDate}T00:00:00Z`);
+      if (!Number.isNaN(parsedFocusDate.getTime()) &&
+          parsedFocusDate.toISOString().slice(0, 10) === requestedDate) {
+        focusDate = parsedFocusDate;
+      }
+    }
+
     const tableBody = document.getElementById('scheduleTableBody');
     const weekHeader = document.getElementById('weekHeader');
     const dayHeader = document.getElementById('dayHeader');
@@ -1100,7 +1116,9 @@
     ];
     const weekdays = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-    let selectedMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
+    let selectedMonth = focusDate
+      ? new Date(focusDate.getUTCFullYear(), focusDate.getUTCMonth(), 1)
+      : new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     let selectedWeek = null;
     let selectedDepartment = null;
     let loadedUsers = [];
@@ -1143,6 +1161,14 @@
         }
       }
       return weeks;
+    }
+
+    if (focusDate) {
+      const focusDateKey = dateKey(focusDate);
+      const focusWeek = getMonthWeeks().findIndex(week =>
+        week.days.some(day => day.activityDate === focusDateKey)
+      );
+      if (focusWeek >= 0) selectedWeek = focusWeek;
     }
 
     function formatShortDate(date) {
@@ -1421,7 +1447,7 @@
     }
 
     async function loadDepartments() {
-      const response = await fetch('/apiAuth/getDepartments', {
+      const response = await fetch(`${apiBase}/getDepartments`, {
         headers: { Accept: 'application/json' }
       });
       const result = await readJsonResponse(response);
@@ -1471,7 +1497,7 @@
       try {
         const statuses = [];
         for (let index = 0; index < userIds.length; index += 100) {
-          const response = await fetch('/apiAuth/getAsyncScheduleSubmissionStatus', {
+          const response = await fetch(`${apiBase}/getAsyncScheduleSubmissionStatus`, {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
@@ -1525,7 +1551,7 @@
 
       try {
         if (!departmentsLoaded) await loadDepartments();
-        const response = await fetch('/apiAuth/getAsyncSchedules', {
+        const response = await fetch(`${apiBase}/getAsyncSchedules`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
@@ -1654,7 +1680,7 @@
             }
           } else if (submission.proofType === 'file') {
             const proofAnchor = createDetailElement('a', '', submission.proofName || 'View attachment');
-            proofAnchor.href = `/apiAuth/getAsyncScheduleSubmissionProof/${encodeURIComponent(submission.id)}`;
+            proofAnchor.href = `${apiBase}/getAsyncScheduleSubmissionProof/${encodeURIComponent(submission.id)}`;
             proofAnchor.target = '_blank';
             proofAnchor.rel = 'noopener noreferrer';
             proof.appendChild(proofAnchor);
@@ -1675,7 +1701,7 @@
       if (!detailsDialog.open) detailsDialog.showModal();
       try {
         const response = await fetch(
-          `/apiAuth/getAsyncScheduleSubmissions/${encodeURIComponent(user.id)}/${encodeURIComponent(activityDate)}`,
+          `${apiBase}/getAsyncScheduleSubmissions/${encodeURIComponent(user.id)}/${encodeURIComponent(activityDate)}`,
           { headers: { Accept: 'application/json' } }
         );
         const result = await readJsonResponse(response);
@@ -1696,7 +1722,7 @@
 
     async function loadFacultyForAssignment() {
       if (facultyLoaded) return;
-      const response = await fetch('/apiAuth/getAsyncScheduleFaculty', {
+      const response = await fetch(`${apiBase}/getAsyncScheduleFaculty`, {
         headers: { Accept: 'application/json' }
       });
       const result = await readJsonResponse(response);
@@ -1750,7 +1776,7 @@
       assignStatus.textContent = 'Assigning schedule...';
       assignStatus.classList.remove('is-error');
       try {
-        const response = await fetch('/apiAuth/assignAsyncSchedule', {
+        const response = await fetch(`${apiBase}/assignAsyncSchedule`, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

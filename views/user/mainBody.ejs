@@ -8,7 +8,7 @@
 </head>
 <body>
     <%- include('../components/header', { profileName: profileName, role: role, notificationUserId: notificationUserId }) %>
-    <%- include('navigationBarUser', {currentNav: currentNav}) %>
+    <%- include('navigationBarUser', {currentNav: currentNav, role: role}) %>
 
     <%- include(currentNav) %>
 

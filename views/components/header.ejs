@@ -6,7 +6,7 @@
     </div>
     <div style="display: flex; flex: 1; height: 100%;"></div>
     <div></div>
-    <% if (role === 'admin' || role === 'superAdmin' || role === 'facultyMember') { %>
+    <% if (role === 'admin' || role === 'superAdmin' || role === 'facultyMember' || role === 'chairPerson') { %>
         <button type="button" id="notificationButton" data-user-id="<%= notificationUserId %>" aria-label="Notifications" aria-haspopup="dialog" aria-controls="notificationsDialog">
             <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"></path>
@@ -30,7 +30,7 @@
         </button>
     </div>
 </div>
-<% if (role === 'admin' || role === 'superAdmin' || role === 'facultyMember') { %>
+<% if (role === 'admin' || role === 'superAdmin' || role === 'facultyMember' || role === 'chairPerson') { %>
     <dialog id="notificationsDialog" aria-labelledby="notificationsTitle">
         <div class="notifications-dialog-header">
             <div>
@@ -54,7 +54,7 @@
         }
     }
 </script>
-<% if (role === 'admin' || role === 'superAdmin' || role === 'facultyMember') { %>
+<% if (role === 'admin' || role === 'superAdmin' || role === 'facultyMember' || role === 'chairPerson') { %>
 <script>
     (function() {
         const role = document.getElementById('role').textContent.trim();
@@ -65,7 +65,9 @@
         const list = document.getElementById('notificationsList');
         const summary = document.getElementById('notificationSummary');
         const status = document.getElementById('notificationsStatus');
-        const endpoint = role === 'facultyMember' ? '/apiUser/notifications' : '/apiAuth/notifications';
+        const endpoint = role === 'admin' || role === 'superAdmin'
+            ? '/apiAuth/notifications'
+            : '/apiUser/notifications';
         const readStorageKey = `odci-notifications-read-v1:${role}:${button.dataset.userId}`;
         let notifications = [];
         let readIds = new Set();

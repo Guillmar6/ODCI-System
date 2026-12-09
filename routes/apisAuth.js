@@ -222,8 +222,12 @@ userTicketsRouter.get('/notifications', async function(req, res) {
     if (!Number.isSafeInteger(userId) || userId <= 0) {
         return res.status(401).json({ error: 'Your user session is invalid. Please sign in again.' });
     }
+    if (!['facultyMember', 'chairPerson'].includes(req.user.role)) {
+        return res.status(403).json({ error: 'You are not authorized to access notifications.' });
+    }
 
     try {
+        const isChairPerson = req.user.role === 'chairPerson';
         const [ticketsResult, activitiesResult] = await Promise.all([
             pool.query(`
                 SELECT id,
@@ -238,7 +242,101 @@ userTicketsRouter.get('/notifications', async function(req, res) {
                 ORDER BY ticket_date DESC, id DESC
                 LIMIT 20
             `, [userId]),
-            pool.query(`
+            isChairPerson ? pool.query(`
+                WITH scheduled_dates AS (
+                    SELECT schedule.user_id,
+                           schedule.schedule_text,
+                           schedule.start_time,
+                           dates.activity_date
+                    FROM user_async_schedules AS schedule
+                    JOIN users AS faculty ON faculty.id = schedule.user_id
+                    CROSS JOIN LATERAL generate_series(
+                        (
+                            make_date(schedule.schedule_year, 1, 1) +
+                            (
+                                (
+                                    CASE schedule.day_of_week
+                                        WHEN 'Monday' THEN 1
+                                        WHEN 'Tuesday' THEN 2
+                                        WHEN 'Wednesday' THEN 3
+                                        WHEN 'Thursday' THEN 4
+                                        WHEN 'Friday' THEN 5
+                                        WHEN 'Saturday' THEN 6
+                                        ELSE 7
+                                    END
+                                    - EXTRACT(ISODOW FROM make_date(schedule.schedule_year, 1, 1))::integer
+                                    + 7
+                                ) % 7
+                            )
+                        )::timestamp,
+                        LEAST(
+                            CURRENT_DATE - 1,
+                            make_date(
+                                LEAST(schedule.schedule_year, EXTRACT(YEAR FROM CURRENT_DATE)::integer) + 1,
+                                1,
+                                1
+                            ) - 1
+                        )::timestamp,
+                        INTERVAL '7 days'
+                    ) AS dates(activity_date)
+                    WHERE faculty.role = 'facultyMember'
+                      AND faculty.department = (
+                          SELECT department
+                          FROM users
+                          WHERE id = $1 AND role = 'chairPerson'
+                      )
+                      AND schedule.specific_date IS NULL
+                      AND schedule.schedule_year BETWEEN 1900
+                          AND EXTRACT(YEAR FROM CURRENT_DATE)::integer
+
+                    UNION ALL
+
+                    SELECT schedule.user_id,
+                           schedule.schedule_text,
+                           schedule.start_time,
+                           schedule.specific_date AS activity_date
+                    FROM user_async_schedules AS schedule
+                    JOIN users AS faculty ON faculty.id = schedule.user_id
+                    WHERE faculty.role = 'facultyMember'
+                      AND faculty.department = (
+                          SELECT department
+                          FROM users
+                          WHERE id = $1 AND role = 'chairPerson'
+                      )
+                      AND schedule.specific_date IS NOT NULL
+                      AND schedule.specific_date < CURRENT_DATE
+                ),
+                missing_dates AS (
+                    SELECT DISTINCT ON (scheduled.user_id, scheduled.activity_date)
+                           scheduled.user_id,
+                           faculty.faculty_name,
+                           scheduled.activity_date,
+                           scheduled.schedule_text
+                    FROM scheduled_dates AS scheduled
+                    JOIN users AS faculty ON faculty.id = scheduled.user_id
+                    WHERE NOT EXISTS (
+                        SELECT 1
+                        FROM async_activity_submissions AS submissions
+                        WHERE submissions.user_id = scheduled.user_id
+                          AND submissions.activity_date = scheduled.activity_date
+                    )
+                    ORDER BY scheduled.user_id,
+                             scheduled.activity_date,
+                             scheduled.start_time
+                )
+                SELECT 'missing-async:' || user_id || ':' ||
+                           TO_CHAR(activity_date, 'YYYY-MM-DD') AS id,
+                       faculty_name AS "facultyName",
+                       TO_CHAR(activity_date, 'YYYY-MM-DD') AS "activityDate",
+                       schedule_text AS "scheduleText",
+                       TO_CHAR(
+                           activity_date::timestamp + INTERVAL '1 day',
+                           'YYYY-MM-DD HH24:MI'
+                       ) AS timestamp
+                FROM missing_dates
+                ORDER BY activity_date DESC, faculty_name ASC
+                LIMIT 100
+            `, [userId]) : pool.query(`
                 WITH due_activities AS (
                     SELECT DISTINCT ON (due.activity_date)
                            due.activity_date,
@@ -285,19 +383,286 @@ userTicketsRouter.get('/notifications', async function(req, res) {
                 timestampLabel: 'Reviewed',
                 href: '/user/?view=my-tickets'
             })),
-            ...activitiesResult.rows.map(activity => ({
-                id: activity.id,
-                title: 'Async activity due within 24 hours',
-                message: `Today: ${activity.scheduleText}`,
-                timestamp: activity.timestamp,
-                timestampLabel: 'Due',
-                href: '/user/?view=submit-activity'
-            }))
+            ...activitiesResult.rows.map(activity => isChairPerson
+                ? {
+                    id: activity.id,
+                    title: `Missing async activity: ${activity.facultyName}`,
+                    message: `${activity.activityDate} - ${activity.scheduleText}`,
+                    timestamp: activity.timestamp,
+                    timestampLabel: 'Missed',
+                    href: `/user/?view=department-schedules&date=${encodeURIComponent(activity.activityDate)}`
+                }
+                : {
+                    id: activity.id,
+                    title: 'Async activity due within 24 hours',
+                    message: `Today: ${activity.scheduleText}`,
+                    timestamp: activity.timestamp,
+                    timestampLabel: 'Due',
+                    href: '/user/?view=submit-activity'
+                })
         ];
         res.status(200).json({ notifications });
     } catch (err) {
         console.error('Unable to load faculty notifications:', err);
         res.status(500).json({ error: 'Unable to load notifications.' });
+    }
+});
+
+userTicketsRouter.get('/getDepartments', async function(req, res) {
+    if (req.user.role !== 'chairPerson') {
+        return res.status(403).json({ error: 'You are not authorized to view department schedules.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            SELECT departments.id, departments.department_name
+            FROM departments
+            WHERE departments.id = (
+                SELECT department
+                FROM users
+                WHERE id = $1 AND role = 'chairPerson'
+            )
+        `, [req.user.id]);
+        res.status(200).json({ departments: result.rows });
+    } catch (err) {
+        console.error('Unable to fetch chairperson department:', err);
+        res.status(500).json({ error: 'Unable to load department schedules.' });
+    }
+});
+
+userTicketsRouter.post('/getAsyncSchedules', async function(req, res) {
+    if (req.user.role !== 'chairPerson') {
+        return res.status(403).json({ error: 'You are not authorized to view department schedules.' });
+    }
+    const body = req.body || {};
+    const offset = body.offset === undefined || body.offset === null ? 0 : Number(body.offset);
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+        return res.status(400).json({ error: 'The schedule page offset is invalid.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            WITH page_users AS (
+                SELECT users.id AS user_id,
+                       users.faculty_name,
+                       users.department AS department_id,
+                       departments.department_name
+                FROM users
+                LEFT JOIN departments ON departments.id = users.department
+                WHERE users.role = 'facultyMember'
+                  AND users.department = (
+                      SELECT department
+                      FROM users
+                      WHERE id = $1 AND role = 'chairPerson'
+                  )
+                ORDER BY users.faculty_name ASC, users.id ASC
+                LIMIT 21 OFFSET $2
+            )
+            SELECT page_users.user_id,
+                   page_users.faculty_name,
+                   page_users.department_id,
+                   page_users.department_name,
+                   schedules.id AS schedule_id,
+                   schedules.schedule_year AS "scheduleYear",
+                   TO_CHAR(schedules.specific_date, 'YYYY-MM-DD') AS "specificDate",
+                   schedules.day_of_week AS "dayOfWeek",
+                   TO_CHAR(schedules.start_time, 'HH24:MI') AS "startTime",
+                   TO_CHAR(schedules.end_time, 'HH24:MI') AS "endTime",
+                   schedules.schedule_text AS "scheduleText"
+            FROM page_users
+            LEFT JOIN user_async_schedules AS schedules
+                ON schedules.user_id = page_users.user_id
+            ORDER BY page_users.faculty_name ASC,
+                     page_users.user_id ASC,
+                     CASE schedules.day_of_week
+                         WHEN 'Monday' THEN 1
+                         WHEN 'Tuesday' THEN 2
+                         WHEN 'Wednesday' THEN 3
+                         WHEN 'Thursday' THEN 4
+                         WHEN 'Friday' THEN 5
+                         WHEN 'Saturday' THEN 6
+                         ELSE 7
+                     END,
+                     schedules.start_time,
+                     schedules.id
+        `, [req.user.id, offset]);
+
+        const usersById = new Map();
+        result.rows.forEach(row => {
+            let user = usersById.get(row.user_id);
+            if (!user) {
+                user = {
+                    id: row.user_id,
+                    facultyName: row.faculty_name,
+                    departmentId: row.department_id,
+                    departmentName: row.department_name,
+                    schedules: []
+                };
+                usersById.set(row.user_id, user);
+            }
+            if (row.schedule_id !== null) {
+                user.schedules.push({
+                    scheduleYear: row.scheduleYear,
+                    specificDate: row.specificDate,
+                    dayOfWeek: row.dayOfWeek,
+                    startTime: row.startTime,
+                    endTime: row.endTime,
+                    scheduleText: row.scheduleText
+                });
+            }
+        });
+
+        const page = Array.from(usersById.values());
+        res.status(200).json({
+            users: page.slice(0, 20),
+            hasMore: page.length > 20
+        });
+    } catch (err) {
+        console.error('Unable to fetch faculty schedules for chairperson:', err);
+        res.status(500).json({ error: 'Unable to load department schedules.' });
+    }
+});
+
+userTicketsRouter.post('/getAsyncScheduleSubmissionStatus', async function(req, res) {
+    if (req.user.role !== 'chairPerson') {
+        return res.status(403).json({ error: 'You are not authorized to view department submissions.' });
+    }
+    const body = req.body || {};
+    const userIds = Array.isArray(body.userIds) ? body.userIds.map(Number) : [];
+    const startDate = body.startDate;
+    const endDate = body.endDate;
+    if (!userIds.length || userIds.length > 100 ||
+        userIds.some(userId => !Number.isSafeInteger(userId) || userId <= 0)) {
+        return res.status(400).json({ error: 'The faculty list is invalid.' });
+    }
+    if (typeof startDate !== 'string' || typeof endDate !== 'string' ||
+        !getWeekdayFromDate(startDate) || !getWeekdayFromDate(endDate) ||
+        Date.parse(endDate) < Date.parse(startDate) ||
+        Date.parse(endDate) - Date.parse(startDate) > 41 * 24 * 60 * 60 * 1000) {
+        return res.status(400).json({ error: 'The activity date range is invalid.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            SELECT submissions.user_id AS "userId",
+                   TO_CHAR(submissions.activity_date, 'YYYY-MM-DD') AS "activityDate",
+                   BOOL_OR(submissions.submitted_at::date <= submissions.activity_date) AS "onTime"
+            FROM async_activity_submissions AS submissions
+            JOIN users AS faculty ON faculty.id = submissions.user_id
+            WHERE submissions.user_id = ANY($1::integer[])
+              AND submissions.activity_date BETWEEN $2::date AND $3::date
+              AND faculty.role = 'facultyMember'
+              AND faculty.department = (
+                  SELECT department
+                  FROM users
+                  WHERE id = $4 AND role = 'chairPerson'
+              )
+            GROUP BY submissions.user_id, submissions.activity_date
+        `, [userIds, startDate, endDate, req.user.id]);
+        res.status(200).json({ statuses: result.rows });
+    } catch (err) {
+        console.error('Unable to fetch department activity statuses:', err);
+        res.status(500).json({ error: 'Unable to load department activity statuses.' });
+    }
+});
+
+userTicketsRouter.get('/getAsyncScheduleSubmissions/:userId/:activityDate', async function(req, res) {
+    if (req.user.role !== 'chairPerson') {
+        return res.status(403).json({ error: 'You are not authorized to view department submissions.' });
+    }
+    const userId = Number(req.params.userId);
+    const activityDate = req.params.activityDate;
+    if (!Number.isSafeInteger(userId) || userId <= 0 || !getWeekdayFromDate(activityDate)) {
+        return res.status(400).json({ error: 'The faculty member or activity date is invalid.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            SELECT submissions.id,
+                   submissions.course_code AS "courseCode",
+                   TO_CHAR(submissions.activity_date, 'YYYY-MM-DD') AS "activityDate",
+                   submissions.activity_title AS "activityTitle",
+                   submissions.description,
+                   submissions.proof_type AS "proofType",
+                   submissions.proof_link AS "proofLink",
+                   submissions.proof_name AS "proofName",
+                   submissions.schedule_day AS "scheduleDay",
+                   TO_CHAR(submissions.schedule_start_time, 'HH24:MI') AS "scheduleStart",
+                   TO_CHAR(submissions.schedule_end_time, 'HH24:MI') AS "scheduleEnd",
+                   submissions.schedule_text AS "scheduleText",
+                   TO_CHAR(submissions.submitted_at, 'YYYY-MM-DD HH24:MI') AS "submittedAt",
+                   submissions.submitted_at::date <= submissions.activity_date AS "onTime"
+            FROM async_activity_submissions AS submissions
+            JOIN users AS faculty ON faculty.id = submissions.user_id
+            WHERE submissions.user_id = $1
+              AND submissions.activity_date = $2::date
+              AND faculty.role = 'facultyMember'
+              AND faculty.department = (
+                  SELECT department
+                  FROM users
+                  WHERE id = $3 AND role = 'chairPerson'
+              )
+            ORDER BY submissions.submitted_at DESC, submissions.id DESC
+        `, [userId, activityDate, req.user.id]);
+        res.status(200).json({ submissions: result.rows });
+    } catch (err) {
+        console.error('Unable to fetch faculty submissions for chairperson:', err);
+        res.status(500).json({ error: 'Unable to load async activity submissions.' });
+    }
+});
+
+userTicketsRouter.get('/getAsyncScheduleSubmissionProof/:submissionId', async function(req, res) {
+    if (req.user.role !== 'chairPerson') {
+        return res.status(403).json({ error: 'You are not authorized to view department proofs.' });
+    }
+    const submissionId = Number(req.params.submissionId);
+    if (!Number.isSafeInteger(submissionId) || submissionId <= 0) {
+        return res.status(404).json({ error: 'Proof attachment not found.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            SELECT submissions.proof_path
+            FROM async_activity_submissions AS submissions
+            JOIN users AS faculty ON faculty.id = submissions.user_id
+            WHERE submissions.id = $1
+              AND submissions.proof_type = 'file'
+              AND faculty.role = 'facultyMember'
+              AND faculty.department = (
+                  SELECT department
+                  FROM users
+                  WHERE id = $2 AND role = 'chairPerson'
+              )
+        `, [submissionId, req.user.id]);
+        if (!result.rows.length || !result.rows[0].proof_path) {
+            return res.status(404).json({ error: 'Proof attachment not found.' });
+        }
+
+        const filePath = path.resolve(__dirname, '..', result.rows[0].proof_path);
+        const uploadsRoot = `${path.resolve(asyncActivityAttachmentsDirectory)}${path.sep}`;
+        if (!filePath.toLowerCase().startsWith(uploadsRoot.toLowerCase())) {
+            console.error('Stored async activity proof path is outside the upload directory.');
+            return res.status(500).json({ error: 'Unable to access the proof attachment.' });
+        }
+
+        res.set('Content-Disposition', 'inline');
+        res.sendFile(filePath, function(err) {
+            if (err) {
+                if (!res.headersSent) {
+                    console.error('Unable to retrieve async activity proof for chairperson:', err);
+                    res.status(err.code === 'ENOENT' ? 404 : 500).json({
+                        error: err.code === 'ENOENT'
+                            ? 'Proof attachment is no longer available.'
+                            : 'Unable to retrieve the proof attachment.'
+                    });
+                } else {
+                    console.error('Async activity proof response failed:', err);
+                }
+            }
+        });
+    } catch (err) {
+        console.error('Unable to retrieve async activity proof for chairperson:', err);
+        res.status(500).json({ error: 'Unable to retrieve the proof attachment.' });
     }
 });
 

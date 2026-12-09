@@ -4,6 +4,9 @@
     <span><a id="my-submissions" href="?view=my-submissions">My Submissions</a></span>
     <span><a id="my-tickets" href="?view=my-tickets">My Tickets</a></span>
     <span><a id="async-schedules" href="?view=async-schedules">Async Schedules</a></span>
+    <% if (role === 'chairPerson') { %>
+        <span><a id="department-schedules" href="?view=department-schedules">Department Schedules</a></span>
+    <% } %>
 </div>
 <style>
     #navigationBarAdmin {
