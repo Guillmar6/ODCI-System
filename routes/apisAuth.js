@@ -2004,6 +2004,113 @@ router.get('/getReportsAnalytics', async function(req, res) {
     }
 });
 
+router.get('/getDepartmentUsers', async function(req, res) {
+    const departmentId = Number(req.query.departmentId);
+    const period = req.query.period;
+    if (!Number.isSafeInteger(departmentId) || departmentId <= 0) {
+        return res.status(400).json({ error: 'Choose a valid department.' });
+    }
+    if (!['Weekly', 'Monthly'].includes(period)) {
+        return res.status(400).json({ error: 'Choose a valid reporting period.' });
+    }
+
+    try {
+        const result = await pool.query(`
+            WITH bounds AS (
+                SELECT CASE
+                           WHEN $2 = 'Weekly' THEN date_trunc('week', CURRENT_DATE)::date
+                           ELSE date_trunc('month', CURRENT_DATE)::date
+                       END AS start_date,
+                       CURRENT_DATE::date AS end_date
+            ),
+            calendar AS (
+                SELECT generated.generated_date::date AS activity_date
+                FROM bounds
+                CROSS JOIN LATERAL generate_series(
+                    bounds.start_date,
+                    bounds.end_date,
+                    INTERVAL '1 day'
+                ) AS generated(generated_date)
+            ),
+            expected AS (
+                SELECT users.id AS user_id,
+                       COUNT(*)::integer AS expected
+                FROM calendar
+                JOIN user_async_schedules AS schedules
+                  ON schedules.schedule_year = EXTRACT(YEAR FROM calendar.activity_date)::integer
+                 AND (schedules.specific_date IS NULL
+                      OR schedules.specific_date = calendar.activity_date)
+                 AND schedules.day_of_week = CASE EXTRACT(ISODOW FROM calendar.activity_date)::integer
+                     WHEN 1 THEN 'Monday'
+                     WHEN 2 THEN 'Tuesday'
+                     WHEN 3 THEN 'Wednesday'
+                     WHEN 4 THEN 'Thursday'
+                     WHEN 5 THEN 'Friday'
+                     WHEN 6 THEN 'Saturday'
+                     ELSE 'Sunday'
+                 END
+                JOIN users ON users.id = schedules.user_id
+                WHERE users.department = $1
+                  AND users.role = 'facultyMember'
+                GROUP BY users.id
+            ),
+            submissions AS (
+                SELECT submissions.user_id,
+                       COUNT(*)::integer AS submitted,
+                       COUNT(*) FILTER (
+                           WHERE submissions.submitted_at::date <= submissions.activity_date
+                       )::integer AS on_time
+                FROM async_activity_submissions AS submissions
+                JOIN users ON users.id = submissions.user_id
+                CROSS JOIN bounds
+                WHERE submissions.activity_date BETWEEN bounds.start_date AND bounds.end_date
+                  AND users.department = $1
+                  AND users.role = 'facultyMember'
+                GROUP BY submissions.user_id
+            )
+            SELECT departments.id AS department_id,
+                   departments.department_name,
+                   users.id AS user_id,
+                   users.faculty_name,
+                   COALESCE(expected.expected, 0) AS expected,
+                   COALESCE(submissions.submitted, 0) AS submitted,
+                   COALESCE(submissions.on_time, 0) AS on_time
+            FROM departments
+            LEFT JOIN users
+              ON users.department = departments.id
+             AND users.role IN ('facultyMember', 'chairPerson')
+            LEFT JOIN expected ON expected.user_id = users.id
+            LEFT JOIN submissions ON submissions.user_id = users.id
+            WHERE departments.id = $1
+            ORDER BY users.faculty_name ASC, users.id ASC
+        `, [departmentId, period]);
+        if (!result.rows.length) {
+            return res.status(404).json({ error: 'The selected department does not exist.' });
+        }
+
+        res.status(200).json({
+            department: {
+                id: result.rows[0].department_id,
+                name: result.rows[0].department_name
+            },
+            users: result.rows
+                .filter(row => row.user_id !== null)
+                .map(row => ({
+                    faculty_name: row.faculty_name,
+                    expected: row.expected,
+                    submitted: row.submitted,
+                    onTime: row.on_time,
+                    completionRate: row.expected
+                        ? Math.min(row.on_time / row.expected, 1) * 100
+                        : null
+                }))
+        });
+    } catch (err) {
+        console.error('Unable to fetch department users:', err);
+        res.status(500).json({ error: 'Unable to load department users.' });
+    }
+});
+
 router.get('/getActivityAuditLogs', async function(req, res) {
     const limit = req.query.limit === undefined ? 25 : Number(req.query.limit);
     const offset = req.query.offset === undefined ? 0 : Number(req.query.offset);

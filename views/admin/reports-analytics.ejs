@@ -68,7 +68,7 @@
       </div>
     </section>
 
-    <aside class="ra-guide-card" aria-labelledby="raGuideHeading">
+    <aside class="ra-guide-card" aria-labelledby="raGuideHeading" id="overviewContainer">
       <h2 id="raGuideHeading">From overview to report</h2>
       <p class="ra-guide-desc">
         Compliance compares on-time submissions with recurring schedule occurrences. An activity is on time when submitted by its activity date.
@@ -108,6 +108,28 @@
         <tbody id="raComplianceBody">
           <tr><td class="ra-empty" colspan="4">Loading report data...</td></tr>
         </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="ra-card ra-faculty-report" id="raFacultyReport" aria-labelledby="raFacultyReportHeading" hidden>
+    <div class="ra-compliance-header">
+      <h2 id="raFacultyReportHeading">Department users</h2>
+      <span class="ra-compliance-scope" id="raFacultyReportDepartment"></span>
+    </div>
+    <p class="ra-faculty-report-status" id="raFacultyReportStatus" role="status" aria-live="polite"></p>
+    <div class="ra-table-wrap">
+      <table class="ra-faculty-table">
+        <thead>
+          <tr>
+            <th>NAME</th>
+            <th>SUBMITTED</th>
+            <th>ON TIME</th>
+            <th>SCHEDULED</th>
+            <th>COMPLETION RATE</th>
+          </tr>
+        </thead>
+        <tbody id="raFacultyReportBody"></tbody>
       </table>
     </div>
   </section>
@@ -508,6 +530,19 @@
     width: 100%;
   }
 
+  .ra-bar-cell[role="button"] {
+    cursor: pointer;
+  }
+
+  .ra-bar-cell[role="button"]:focus-visible {
+    outline: 2px solid var(--ra-green);
+    outline-offset: -3px;
+  }
+
+  .ra-bar-cell[role="button"]:hover .ra-progress-track {
+    background-color: #dce5d9;
+  }
+
   .ra-progress-track {
     width: 100%;
     height: 5px;
@@ -559,6 +594,49 @@
     color: #b42318;
   }
 
+  .ra-faculty-report-status {
+    margin: 0;
+    padding: 0 22px 12px;
+    color: var(--ra-muted);
+    font-size: 0.84rem;
+  }
+
+  .ra-faculty-report-status.error {
+    color: #b42318;
+  }
+
+  .ra-faculty-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+  }
+
+  .ra-faculty-table th,
+  .ra-faculty-table td {
+    padding: 12px 22px;
+    border-bottom: 1px solid var(--ra-row-border);
+    color: var(--ra-text);
+    font-size: 0.84rem;
+    vertical-align: middle;
+  }
+
+  .ra-faculty-table th {
+    background: #f8faf7;
+    color: var(--ra-muted);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.045em;
+    white-space: nowrap;
+  }
+
+  .ra-faculty-table tbody tr:last-child td {
+    border-bottom: none;
+  }
+
+  .ra-faculty-report[hidden] {
+    display: none;
+  }
+
   @media (max-width: 960px) {
     .ra-middle-grid {
       grid-template-columns: 1fr;
@@ -596,6 +674,26 @@
     .ra-filter-strip {
       box-shadow: none;
     }
+    .ra-compliance-card,
+    .ra-faculty-report {
+      overflow: visible !important;
+    }
+    .ra-compliance-table thead {
+      display: table-row-group;
+    }
+    .ra-compliance-table tbody tr,
+    .ra-faculty-table tbody tr {
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .ra-faculty-report:not([hidden]) {
+      display: block !important;
+      break-inside: auto;
+      page-break-inside: auto;
+    }
+    #overviewContainer {
+      display: none !important;
+    }
   }
 </style>
 
@@ -609,6 +707,10 @@
     const scopeLabel = document.getElementById('raScopeLabel');
     const completionHeading = document.getElementById('raCompletionHeading');
     const complianceBody = document.getElementById('raComplianceBody');
+    const facultyReport = document.getElementById('raFacultyReport');
+    const facultyReportDepartment = document.getElementById('raFacultyReportDepartment');
+    const facultyReportStatus = document.getElementById('raFacultyReportStatus');
+    const facultyReportBody = document.getElementById('raFacultyReportBody');
     const canvas = document.getElementById('raTrendsCanvas');
     const status = document.getElementById('raStatus');
     const printBtn = document.getElementById('raPrintBtn');
@@ -617,6 +719,7 @@
 
     let currentReport = null;
     let requestId = 0;
+    let facultyRequestId = 0;
     let isLoading = false;
 
     function setStatus(message, isError) {
@@ -748,7 +851,7 @@
         const row = createElement('tr');
         row.dataset.deptId = String(department.id);
         row.tabIndex = 0;
-        row.title = `Click to focus ${department.name}`;
+        row.title = `Click the row to filter by ${department.name}; click the bar to select it and show its users.`;
 
         const departmentCell = createElement('td');
         departmentCell.appendChild(createElement('span', 'ra-dept-code', department.name));
@@ -760,6 +863,9 @@
         row.appendChild(departmentCell);
 
         const barCell = createElement('td', 'ra-bar-cell');
+        barCell.tabIndex = 0;
+        barCell.setAttribute('role', 'button');
+        barCell.setAttribute('aria-label', `Select ${department.name} and show its users`);
         const track = createElement('div', 'ra-progress-track');
         const fill = createElement('div', 'ra-progress-fill');
         fill.style.width = `${department.completionRate === null ? 0 : department.completionRate}%`;
@@ -774,6 +880,87 @@
         row.appendChild(createElement('td', 'ra-chevron-cell', '›'));
         complianceBody.appendChild(row);
       });
+    }
+
+    async function showDepartmentUsers(row) {
+      const departmentId = Number(row.dataset.deptId);
+      const department = currentReport && currentReport.departments.find(
+        item => Number(item.id) === departmentId
+      );
+      if (!Number.isSafeInteger(departmentId) || !department) return;
+
+      const currentFacultyRequestId = ++facultyRequestId;
+      const period = currentReport.period;
+      const selectedDepartmentId = String(departmentId);
+      if (deptSelect.value !== selectedDepartmentId) {
+        deptSelect.value = selectedDepartmentId;
+        loadDashboard();
+      }
+      facultyReport.hidden = false;
+      facultyReportDepartment.textContent = department.name;
+      facultyReportStatus.textContent = 'Loading department users...';
+      facultyReportStatus.classList.remove('error');
+      facultyReportBody.replaceChildren();
+      facultyReport.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+
+      try {
+        const params = new URLSearchParams({
+          departmentId: String(departmentId),
+          period
+        });
+        const response = await fetch(`/apiAuth/getDepartmentUsers?${params.toString()}`, {
+          headers: { Accept: 'application/json' }
+        });
+        let result;
+        try {
+          result = await response.json();
+        } catch (error) {
+          throw new Error('The server returned an invalid department users response.');
+        }
+        if (!response.ok) {
+          throw new Error(result.error || 'Unable to load department users.');
+        }
+        if (currentFacultyRequestId !== facultyRequestId) return;
+        if (!result || !result.department || typeof result.department.name !== 'string' ||
+            !Array.isArray(result.users)) {
+          throw new Error('The server returned an invalid department users response.');
+        }
+
+        facultyReportDepartment.textContent = result.department.name;
+        facultyReportStatus.textContent = `${result.users.length} user${result.users.length === 1 ? '' : 's'} in this department. ${period} completion rate is on-time submissions divided by scheduled occurrences.`;
+        if (!result.users.length) {
+          const row = createElement('tr');
+          const cell = createElement('td', 'ra-empty', 'No users are assigned to this department.');
+          cell.colSpan = 5;
+          row.appendChild(cell);
+          facultyReportBody.appendChild(row);
+          return;
+        }
+
+        result.users.forEach(user => {
+          const userRow = createElement('tr');
+          userRow.appendChild(createElement('td', '', user.faculty_name));
+          userRow.appendChild(createElement('td', '', user.submitted));
+          userRow.appendChild(createElement('td', '', user.onTime));
+          userRow.appendChild(createElement('td', '', user.expected));
+          const rate = user.completionRate === null
+            ? 'N/A'
+            : `${user.completionRate.toFixed(1)}%`;
+          userRow.appendChild(createElement('td', '', rate));
+          facultyReportBody.appendChild(userRow);
+        });
+      } catch (error) {
+        if (currentFacultyRequestId !== facultyRequestId) return;
+        console.error('Unable to load department users:', error);
+        facultyReportStatus.textContent = error.message || 'Unable to load department users.';
+        facultyReportStatus.classList.add('error');
+      }
+    }
+
+    function hideDepartmentUsers() {
+      facultyRequestId += 1;
+      facultyReport.hidden = true;
+      facultyReportBody.replaceChildren();
     }
 
     function renderDashboard() {
@@ -909,24 +1096,42 @@
       }
     }
 
-    periodSelect.addEventListener('change', loadDashboard);
-    deptSelect.addEventListener('change', loadDashboard);
+    periodSelect.addEventListener('change', () => {
+      hideDepartmentUsers();
+      loadDashboard();
+    });
+    deptSelect.addEventListener('change', () => {
+      hideDepartmentUsers();
+      loadDashboard();
+    });
     refreshBtn.addEventListener('click', loadDashboard);
 
     function focusDepartment(row) {
       const clickedDepartment = row.dataset.deptId;
       deptSelect.value = deptSelect.value === clickedDepartment ? 'ALL' : clickedDepartment;
+      hideDepartmentUsers();
       loadDashboard();
     }
 
     complianceBody.addEventListener('click', event => {
       const row = event.target.closest('tr[data-dept-id]');
-      if (row) focusDepartment(row);
+      if (!row) return;
+      if (event.target.closest('td.ra-bar-cell')) {
+        event.stopPropagation();
+        showDepartmentUsers(row);
+        return;
+      }
+      focusDepartment(row);
     });
     complianceBody.addEventListener('keydown', event => {
       const row = event.target.closest('tr[data-dept-id]');
       if (row && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault();
+        if (event.target.closest('td.ra-bar-cell')) {
+          event.stopPropagation();
+          showDepartmentUsers(row);
+          return;
+        }
         focusDepartment(row);
       }
     });
