@@ -40,9 +40,9 @@ app.use('/', loginRouter);
 app.use('/users', usersRouter);
 app.use('/api', apisNoAuthRouter);
 app.use('/apiAuth', authenticateToken, authorizedRole('admin', 'superAdmin'), apisAuthRouter);
-app.use('/apiUser', authenticateToken, authorizedRole('facultyMember'), userTicketsRouter);
+app.use('/apiUser', authenticateToken, authorizedRole('facultyMember', 'chairPerson'), userTicketsRouter);
 app.use('/admin', authenticateToken, authorizedRole('admin', 'superAdmin'), adminRouter);
-app.use('/user', authenticateToken, authorizedRole('facultyMember'), userRouter);
+app.use('/user', authenticateToken, authorizedRole('facultyMember', 'chairPerson'), userRouter);
 
 // catch 404 and forward to error handler
 app.use(function(req, res, next) {
