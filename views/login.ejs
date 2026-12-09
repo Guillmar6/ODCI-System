@@ -31,13 +31,14 @@
             <p id="welcomeMiniTxt">Sign in to manage faculty activities and reports</p>
             <br>
             <div>
-                <label for="username_email">User Name/University Email<a id="sampleEmail">(sample@cvsu.edu.ph)</a></label>
-                <input class="userInputs" type="text" name="username_email" placeholder="Enter your username or university email(sample@cvsu.edu.ph)">
+                <label for="username_email">Username or university email <span id="sampleEmail">(sample@cvsu.edu.ph)</span></label>
+                <input class="userInputs" id="username_email" type="text" name="username_email"
+                    autocomplete="username" required placeholder="Enter your username or university email">
             </div>
             <div>
                 <label for="password">Password</label>
-                <input class="userInputs" type="password" name="password" 
-                placeholder="Enter your password">
+                <input class="userInputs" id="password" type="password" name="password"
+                    autocomplete="current-password" required placeholder="Enter your password">
             </div>
             <div id="forgotPassContainer">
                 <div id="rememberContainer">
