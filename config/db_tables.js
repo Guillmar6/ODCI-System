@@ -1,8 +1,8 @@
 const pool = require('./db');
 
-function template(sqlCode) {
+async function template(sqlCode) {
     try {
-        const result = pool.query(sqlCode);
+        const result = await pool.query(sqlCode);
     } catch (err) {
         console.error(err);
     }
