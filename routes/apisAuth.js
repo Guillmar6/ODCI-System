@@ -2425,13 +2425,13 @@ router.post('/assignAsyncSchedule', authorizedRole('superAdmin'), async function
                 end_time,
                 schedule_text
             )
-            SELECT $1, $2, $7::date, $3, $4::time, $5::time, $6
+            SELECT $1, $2, $7::date, $3::varchar(10), $4::time, $5::time, $6
             WHERE NOT EXISTS (
                 SELECT 1
                 FROM user_async_schedules
                 WHERE user_id = $1
                   AND schedule_year = $2
-                  AND day_of_week = $3
+                  AND day_of_week = $3::varchar(10)
                   AND start_time = $4::time
                   AND end_time = $5::time
                   AND schedule_text = $6

@@ -102,7 +102,7 @@
     <div class="dialog-header">
       <div>
         <h2 id="assignScheduleTitle">Assign schedule</h2>
-        <p>Assign a recurring weekly schedule or one specific activity date.</p>
+        <p>Assign one specific activity date.</p>
       </div>
       <button type="button" class="dialog-close" id="assignScheduleClose" aria-label="Close assign schedule">&times;</button>
     </div>
@@ -113,39 +113,9 @@
           <option value="">Choose faculty</option>
         </select>
       </label>
-      <fieldset class="assign-type-fieldset">
-        <legend>Assignment type</legend>
-        <label class="assign-type-option">
-          <input type="radio" name="assignScheduleType" value="recurring" checked>
-          Recurring weekly
-        </label>
-        <label class="assign-type-option">
-          <input type="radio" name="assignScheduleType" value="specificDate">
-          Specific date only
-        </label>
-      </fieldset>
-      <div class="assign-form-row" id="recurringScheduleFields">
-        <label>
-          Academic year
-          <input type="number" id="assignYearInput" min="1900" max="9999" required>
-        </label>
-        <label>
-          Weekday
-          <select id="assignDaySelect" required>
-            <option value="">Choose a day</option>
-            <option>Monday</option>
-            <option>Tuesday</option>
-            <option>Wednesday</option>
-            <option>Thursday</option>
-            <option>Friday</option>
-            <option>Saturday</option>
-            <option>Sunday</option>
-          </select>
-        </label>
-      </div>
-      <label id="specificDateField" hidden>
+      <label id="specificDateField">
         Activity date
-        <input type="date" id="assignSpecificDateInput">
+        <input type="date" id="assignSpecificDateInput" required>
       </label>
       <div class="assign-form-row">
         <label>
@@ -917,38 +887,6 @@
     font-weight: 650;
   }
 
-  .assign-type-fieldset {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 18px;
-    margin: 0;
-    padding: 9px 11px 11px;
-    border: 1px solid #d3ddd3;
-    border-radius: 4px;
-  }
-
-  .assign-type-fieldset legend {
-    padding: 0 4px;
-    color: #405348;
-    font-size: 0.72rem;
-    font-weight: 650;
-  }
-
-  .assign-form label.assign-type-option {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .assign-type-option input {
-    width: auto;
-    min-height: 0;
-    margin: 0;
-    accent-color: var(--schedule-green);
-  }
-
   .assign-form input,
   .assign-form select,
   .assign-form textarea {
@@ -1131,12 +1069,7 @@
     const assignStatus = document.getElementById('assignScheduleStatus');
     const assignSubmit = document.getElementById('assignScheduleSubmit');
     const facultySelect = document.getElementById('assignFacultySelect');
-    const assignYearInput = document.getElementById('assignYearInput');
-    const assignDaySelect = document.getElementById('assignDaySelect');
     const assignSpecificDateInput = document.getElementById('assignSpecificDateInput');
-    const recurringScheduleFields = document.getElementById('recurringScheduleFields');
-    const specificDateField = document.getElementById('specificDateField');
-    const assignTypeInputs = Array.from(document.querySelectorAll('input[name="assignScheduleType"]'));
     const assignScheduleClose = document.getElementById('assignScheduleClose');
     const assignScheduleCancel = document.getElementById('assignScheduleCancel');
     const monthNames = [
@@ -1818,9 +1751,7 @@
     async function openAssignDialog() {
       assignStatus.textContent = '';
       assignStatus.classList.remove('is-error');
-      assignYearInput.value = String(selectedMonth.getFullYear());
       assignSpecificDateInput.value = `${selectedMonth.getFullYear()}-${String(selectedMonth.getMonth() + 1).padStart(2, '0')}-01`;
-      updateAssignmentType();
       assignDialog.showModal();
       try {
         await loadFacultyForAssignment();
@@ -1831,21 +1762,9 @@
       }
     }
 
-    function updateAssignmentType() {
-      const selectedType = assignTypeInputs.find(input => input.checked);
-      const isSpecificDate = selectedType && selectedType.value === 'specificDate';
-      recurringScheduleFields.hidden = Boolean(isSpecificDate);
-      specificDateField.hidden = !isSpecificDate;
-      assignYearInput.required = !isSpecificDate;
-      assignDaySelect.required = !isSpecificDate;
-      assignSpecificDateInput.required = Boolean(isSpecificDate);
-    }
-
     async function submitAssignment(event) {
       event.preventDefault();
       if (!assignForm.reportValidity()) return;
-      const selectedType = assignTypeInputs.find(input => input.checked);
-      const isSpecificDate = selectedType && selectedType.value === 'specificDate';
       assignSubmit.disabled = true;
       assignStatus.textContent = 'Assigning schedule...';
       assignStatus.classList.remove('is-error');
@@ -1858,10 +1777,8 @@
           },
           body: JSON.stringify({
             userId: facultySelect.value,
-            scheduleType: isSpecificDate ? 'specificDate' : 'recurring',
-            scheduleYear: assignYearInput.value,
-            dayOfWeek: assignDaySelect.value,
-            specificDate: isSpecificDate ? assignSpecificDateInput.value : null,
+            scheduleType: 'specificDate',
+            specificDate: assignSpecificDateInput.value,
             startTime: document.getElementById('assignStartInput').value,
             endTime: document.getElementById('assignEndInput').value,
             scheduleText: document.getElementById('assignDescriptionInput').value
@@ -1871,7 +1788,6 @@
         if (!response.ok) throw new Error(result.error || 'Unable to assign the schedule.');
         assignDialog.close();
         assignForm.reset();
-        updateAssignmentType();
         await getUsersList('refresh');
       } catch (error) {
         console.error('Unable to assign async schedule:', error);
@@ -1916,7 +1832,6 @@
       assignButton.addEventListener('click', openAssignDialog);
       assignScheduleClose.addEventListener('click', () => assignDialog.close());
       assignScheduleCancel.addEventListener('click', () => assignDialog.close());
-      assignTypeInputs.forEach(input => input.addEventListener('change', updateAssignmentType));
       assignForm.addEventListener('submit', submitAssignment);
     }
 
